@@ -140,6 +140,17 @@ export interface FinanceRepository {
   // фаза 7: сповіщення
   setNotificationPrefs(householdId: string, prefs: NotificationPrefsRecord): Promise<void>;
 
+  // фаза 8: аналітика (агрегати рахує БД), net worth у часі
+  analyticsTotals(filter: AnalyticsTotalsFilter): Promise<AnalyticsTotalRow[]>;
+  analyticsMerchants(filter: AnalyticsFilter & { limit?: number }): Promise<MerchantTotalRow[]>;
+  netWorthSeries(query: {
+    householdId: string;
+    dates: readonly LocalDate[];
+    currency?: CurrencyCode;
+  }): Promise<NetWorthPointRow[]>;
+  /** Валюти, у яких можна показати графіки (базова, валюти рахунків, свіжі курси НБУ). */
+  analyticsCurrencies(householdId: string): Promise<CurrencyCode[]>;
+
   // фаза 7: цілі
   listGoals(householdId: string): Promise<GoalRow[]>;
   createGoal(input: NewGoalRecord): Promise<GoalRow>;
@@ -393,7 +404,57 @@ export interface TransactionFilter {
   categoryIds?: readonly string[];
   isShared?: boolean;
   type?: TransactionType;
+  /** Автор запису (фільтр «учасник», фаза 8). */
+  userId?: string;
   limit?: number;
+}
+
+/** Фільтри аналітики (SPEC M9): період [from, to), валюта показу, рахунок, категорії, учасник, видимість. */
+export interface AnalyticsFilter {
+  householdId: string;
+  from: LocalDate;
+  to: LocalDate;
+  /** Валюта показу; за замовчуванням базова. Інші — за курсом НБУ на дату кожної транзакції. */
+  currency?: CurrencyCode;
+  accountId?: string;
+  /** Категорія з підкатегоріями (сервіс розгортає дерево). */
+  categoryIds?: readonly string[];
+  userId?: string;
+  isShared?: boolean;
+}
+
+export type AnalyticsBucket = 'day' | 'month' | 'period';
+
+export interface AnalyticsTotalsFilter extends AnalyticsFilter {
+  bucket: AnalyticsBucket;
+}
+
+/** Рядок `analytics_totals`: сума в мінімальних одиницях валюти показу. */
+export interface AnalyticsTotalRow {
+  /** День / перший день бюджетного місяця-ключа / початок періоду. */
+  readonly bucket: LocalDate;
+  readonly type: TransactionType;
+  readonly categoryId: string | null;
+  readonly totalMinor: bigint;
+  readonly count: number;
+  /** Транзакцій без курсу до валюти показу (у суму не входять). */
+  readonly missing: number;
+}
+
+export interface MerchantTotalRow {
+  readonly merchant: string;
+  readonly totalMinor: bigint;
+  readonly count: number;
+  readonly missing: number;
+}
+
+export interface NetWorthPointRow {
+  readonly onDate: LocalDate;
+  readonly accountId: string;
+  readonly currency: CurrencyCode;
+  readonly balanceMinor: bigint;
+  /** У валюті показу; null — немає курсу. */
+  readonly valueMinor: bigint | null;
 }
 
 export interface PeriodTotalsFilter {

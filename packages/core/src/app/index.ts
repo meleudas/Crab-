@@ -12,11 +12,15 @@ import { createReceiptService } from './receipts.js';
 import { createGoalService } from './goals.js';
 import { createRecurringService } from './recurring.js';
 import { createDigestService } from './digest.js';
+import { createAnalyticsService } from './analytics.js';
+import { createExportService } from './export.js';
 
 export * from './errors.js';
 export * from './model.js';
 export type * from './ports.js';
 export * from './summary.js';
+export * from './analytics.js';
+export * from './export.js';
 export {
   buildCategoryTree,
   categoryWithDescendants,
@@ -65,6 +69,8 @@ export function createFinanceServices(repo: FinanceRepository, clock: () => Inst
     goals: createGoalService(repo, clock),
     recurring: createRecurringService(repo, clock),
     digest: createDigestService(repo, clock),
+    analytics: createAnalyticsService(repo, clock),
+    exports: createExportService(repo, clock),
   };
 }
 

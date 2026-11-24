@@ -6,6 +6,7 @@ import { addDays, today } from '../time/local-date.js';
 import { householdMonthOf } from '../time/period.js';
 import { ConflictError, FxRateMissingError, NotFoundError, ValidationError } from './errors.js';
 import { receiptGroups, receiptSumOk } from './receipts.js';
+import { createMemoryAnalytics } from './memory-analytics.js';
 import { createMemoryPlanning } from './memory-planning.js';
 import { type InstantInput, now } from '../time/instant.js';
 import type { LocalDate } from '../time/local-date.js';
@@ -151,8 +152,17 @@ export function createMemoryRepository(
     id,
   });
 
+  const analytics = createMemoryAnalytics({
+    household,
+    accounts,
+    transactions,
+    transfers,
+    fxRates: seed.fxRates,
+  });
+
   const repo: FinanceRepository = {
     ...planning.methods,
+    ...analytics,
     listHouseholds: () => Promise.resolve([...households]),
     createHousehold(input) {
       const hid = id('hh');
@@ -411,6 +421,7 @@ export function createMemoryRepository(
               (filter.categoryIds === undefined ||
                 (t.categoryId !== null && filter.categoryIds.includes(t.categoryId))) &&
               (filter.isShared === undefined || t.isShared === filter.isShared) &&
+              (filter.userId === undefined || t.userId === filter.userId) &&
               (filter.type === undefined || t.type === filter.type),
           )
           .sort((a, b) => (a.occurredAt < b.occurredAt ? 1 : -1)),

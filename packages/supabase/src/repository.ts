@@ -30,6 +30,7 @@ import {
   money,
 } from '@crab/core';
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
+import { createSupabaseAnalytics } from './analytics.js';
 import { createSupabasePlanning } from './planning.js';
 
 export type CrabSupabaseClient = SupabaseClient<Database>;
@@ -103,6 +104,26 @@ function toDbMinor(value: bigint): number {
 
 function fromDbMinor(value: number | string): bigint {
   return BigInt(value);
+}
+
+const PAGE_SIZE = 1000;
+
+/** Читає сторінками по PAGE_SIZE, доки не набере `limit` або сторінка не виявиться неповною. */
+async function pages<T>(
+  limit: number,
+  fetchPage: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: PostgrestError | null }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let offset = 0; offset < limit; offset += PAGE_SIZE) {
+    const size = Math.min(PAGE_SIZE, limit - offset);
+    const page = unwrap(await fetchPage(offset, offset + size - 1));
+    out.push(...page);
+    if (page.length < size) break;
+  }
+  return out;
 }
 
 const TX_COLUMNS =
@@ -295,6 +316,7 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
 
   return {
     ...createSupabasePlanning(client, { unwrap, check, toDbMinor, tx }),
+    ...createSupabaseAnalytics(client, { unwrap }),
     async listHouseholds(): Promise<Household[]> {
       const rows = unwrap(await client.rpc('my_households'));
       return rows.map((r) => {
@@ -581,23 +603,27 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
       return result.data ? tx(result.data) : null;
     },
     async listTransactions(filter) {
-      let q = client
-        .from('transactions')
-        .select(TX_COLUMNS)
-        .eq('household_id', filter.householdId)
-        .is('deleted_at', null)
-        .gte('local_date', filter.from)
-        .lt('local_date', filter.to);
-      if (filter.accountId) q = q.eq('account_id', filter.accountId);
-      if (filter.categoryIds) q = q.in('category_id', [...filter.categoryIds]);
-      if (filter.isShared !== undefined) q = q.eq('is_shared', filter.isShared);
-      if (filter.type) q = q.eq('type', filter.type);
-      const rows = unwrap(
-        await q
+      const build = () => {
+        let q = client
+          .from('transactions')
+          .select(TX_COLUMNS)
+          .eq('household_id', filter.householdId)
+          .is('deleted_at', null)
+          .gte('local_date', filter.from)
+          .lt('local_date', filter.to);
+        if (filter.accountId) q = q.eq('account_id', filter.accountId);
+        if (filter.categoryIds) q = q.in('category_id', [...filter.categoryIds]);
+        if (filter.isShared !== undefined) q = q.eq('is_shared', filter.isShared);
+        if (filter.type) q = q.eq('type', filter.type);
+        if (filter.userId) q = q.eq('user_id', filter.userId);
+        return q
           .order('local_date', { ascending: false })
           .order('occurred_at', { ascending: false })
-          .limit(filter.limit ?? 1000),
-      );
+          .order('id', { ascending: true });
+      };
+      // PostgREST віддає до 1000 рядків за запит (max_rows) — більші вибірки (експорт) сторінками.
+      const limit = filter.limit ?? 1000;
+      const rows = await pages(limit, (from, to) => build().range(from, to));
       const base = await baseOf(filter.householdId);
       return rows.map((r) => toTransaction(r, base));
     },
@@ -834,21 +860,23 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
       return result.data ? transfer(result.data) : null;
     },
     async listTransfers(filter) {
-      let q = client
-        .from('transfers')
-        .select('*')
-        .eq('household_id', filter.householdId)
-        .is('deleted_at', null)
-        .gte('local_date', filter.from)
-        .lt('local_date', filter.to);
-      if (filter.accountId) {
-        q = q.or(`from_account_id.eq.${filter.accountId},to_account_id.eq.${filter.accountId}`);
-      }
-      const rows = unwrap(
-        await q
+      const build = () => {
+        let q = client
+          .from('transfers')
+          .select('*')
+          .eq('household_id', filter.householdId)
+          .is('deleted_at', null)
+          .gte('local_date', filter.from)
+          .lt('local_date', filter.to);
+        if (filter.accountId) {
+          q = q.or(`from_account_id.eq.${filter.accountId},to_account_id.eq.${filter.accountId}`);
+        }
+        return q
           .order('local_date', { ascending: false })
-          .order('occurred_at', { ascending: false }),
-      );
+          .order('occurred_at', { ascending: false })
+          .order('id', { ascending: true });
+      };
+      const rows = await pages(50_000, (from, to) => build().range(from, to));
       return Promise.all(rows.map(transfer));
     },
     async createTransfer(input) {
