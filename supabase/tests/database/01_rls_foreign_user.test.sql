@@ -90,7 +90,7 @@ select throws_ok($$select * from public.households$$, '42501', null, 'anon: hous
 select throws_ok($$select * from public.transactions$$, '42501', null, 'anon: transactions недоступні');
 select throws_ok($$select * from public.accounts$$, '42501', null, 'anon: accounts недоступні');
 select throws_ok($$select public.create_household('x', 'y')$$, '42501', null, 'anon: create_household недоступний');
-select is((select count(*) from public.currencies), 3::bigint, 'anon бачить довідник валют');
+select is((select count(*) from public.currencies), 4::bigint, 'anon бачить довідник валют (UAH, USD, EUR, PLN)');
 
 -- ---------- Гранти: anon не має прав ні на що, крім читання валют ----------
 select is(
