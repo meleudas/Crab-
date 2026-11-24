@@ -292,7 +292,11 @@ export function scriptedAdvisorReply(request: ChatRequest): ChatCompletion {
   if (request.purpose === 'digest_comment') {
     const text = messages.find((m) => m.role === 'user')?.content ?? '';
     const expense = /Витрати[^:\n]*:\s*([^\n(]+)/.exec(text)?.[1]?.trim();
-    const top = /\n\s*\d\.\s*[^\n]*?([\p{L}][^:\n]*):\s*([^\n(]+)/u.exec(text);
+    const weeklyTop =
+      /Найбільше:\s*(?:\p{Extended_Pictographic}\uFE0F?\s*)?([^—\n]+?)\s—\s([^·\n]+)/u.exec(text);
+    const monthlyTop =
+      /\n1\.\s*(?:\p{Extended_Pictographic}\uFE0F?\s*)?([^:\n]+):\s*([^\n(]+)/u.exec(text);
+    const top = weeklyTop ?? monthlyTop;
     const comment = expense
       ? `Витрати за період — ${expense}${top?.[1] && top[2] ? `; найбільше пішло на «${top[1].trim()}» (${top[2].trim()})` : ''}.`
       : 'Тиждень без витрат — так тримати.';

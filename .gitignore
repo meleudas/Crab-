@@ -10,4 +10,5 @@ coverage/
 supabase/.branches
 supabase/.temp
 supabase/functions/telegram-bot/bundle.js
+supabase/functions/advisor/bundle.js
 deno.lock

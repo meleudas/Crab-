@@ -133,6 +133,7 @@ export {
   weekStartOf,
   type DigestInsight,
   type DigestService,
+  type MonthlyDigest,
   type WeeklyDigest,
 } from './digest.js';
 export {

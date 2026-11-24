@@ -109,3 +109,10 @@ export {
 } from './advisor/digest-comment.js';
 export { scriptedAdvisorReply } from './advisor/scripted.js';
 export { ADVISOR_DEMO_NOW, type AdvisorDemo, createAdvisorDemo } from './advisor/demo.js';
+export {
+  ADVISOR_DISABLED_TEXT,
+  MAX_QUESTION_LENGTH,
+  type AdvisorSessionDeps,
+  type AdvisorTurn,
+  askAdvisor,
+} from './advisor/session.js';

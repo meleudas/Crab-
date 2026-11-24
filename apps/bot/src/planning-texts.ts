@@ -1,5 +1,7 @@
 import {
   type BudgetLine,
+  type MonthlyDigest,
+  type MoneyDelta,
   type GoalStatus,
   type GoalView,
   type LocalDate,
@@ -137,4 +139,54 @@ export function digestText(d: WeeklyDigest, multiHousehold: boolean): string {
       lines.push(`• ${c.merchant}: ${T.money(c.previous)} → ${T.money(c.current)}`);
   }
   return lines.join('\n');
+}
+
+function deltaText(d: MoneyDelta, label: string): string | null {
+  if (d.previous.amount === 0n && d.current.amount === 0n) return null;
+  if (d.deltaPct === null) return `${label}: було ${T.money(d.previous)}`;
+  const pct = Math.round(d.deltaPct);
+  return `${label}: ${pct > 0 ? '+' : ''}${String(pct)}% (було ${T.money(d.previous)})`;
+}
+
+/** Фаза 9: підсумок щойно завершеного бюджетного місяця (цифри; AI-коментар — окремо, зверху). */
+export function monthlyDigestText(d: MonthlyDigest, multiHousehold: boolean): string {
+  const last = addDays(d.month.end, -1);
+  const lines = [
+    `🗓 Підсумок місяця: ${T.monthName(d.month.key).toLowerCase()} (${T.shortDate(d.month.start)}–${T.shortDate(last)})${multiHousehold ? ` · ${d.household.name}` : ''}`,
+    `Доходи: ${T.money(d.income)}`,
+    `Витрати: ${T.money(d.expense)}`,
+    `Різниця: ${T.money(d.net)}`,
+  ];
+  const cmp = [
+    deltaText(d.vsPrevious.expense, 'Витрати до попереднього місяця'),
+    deltaText(d.vsYearAgo.expense, 'Витрати до того ж місяця торік'),
+  ].filter((x): x is string => x !== null);
+  lines.push(...cmp);
+  if (d.topCategories.length > 0) {
+    lines.push('', 'Найбільше:');
+    d.topCategories.forEach((c, i) => {
+      lines.push(
+        `${String(i + 1)}. ${c.icon ? `${c.icon} ` : ''}${c.name ?? 'Без категорії'}: ${T.money(c.total)} (${String(Math.round(c.share * 100))}%)`,
+      );
+    });
+  }
+  if (d.merchants.length > 0)
+    lines.push(
+      `Продавці: ${d.merchants.map((m) => `${m.merchant} — ${T.money(m.total)}`).join(' · ')}`,
+    );
+  if (d.budgets.length > 0) {
+    lines.push('', 'Бюджети:');
+    for (const l of d.budgets) lines.push(budgetLine(l));
+  }
+  if (d.goals.length > 0) {
+    lines.push('', 'Цілі:');
+    for (const g of d.goals) lines.push(goalLine(g));
+  }
+  if (d.netWorth) lines.push('', `Капітал на кінець місяця: ${T.money(d.netWorth)}`);
+  return lines.join('\n');
+}
+
+/** AI-коментар над цифрами (рішення фази 9, п. 4); null — лише цифри. */
+export function withComment(text: string, comment: string | null): string {
+  return comment ? `💬 ${comment}\n\n${text}` : text;
 }

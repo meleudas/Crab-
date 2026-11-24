@@ -1,7 +1,14 @@
+import { type AiProvider, digestComment } from '@crab/ai';
 import { type LocalDate, addDays, parseLocalDate, today as todayIn } from '@crab/core';
-import type { BotBackend, QueueJob } from './backend.js';
+import type { BotBackend, BotSession, QueueJob } from './backend.js';
 import { priceKeyboard, reminderKeyboard } from './planning-flow.js';
-import { digestText, priceChangeText, reminderText } from './planning-texts.js';
+import {
+  digestText,
+  monthlyDigestText,
+  priceChangeText,
+  reminderText,
+  withComment,
+} from './planning-texts.js';
 import type { TelegramApi } from './telegram.js';
 
 function payloadDate(job: QueueJob, key: string): LocalDate | null {
@@ -22,8 +29,35 @@ export function createPlanningJobs(deps: {
   backend: BotBackend;
   telegram: TelegramApi;
   at: () => Date;
+  /** Фаза 9: AI-коментар над цифрами дайджесту; null — лише цифри. */
+  ai?: AiProvider | null;
+  log?: { error(message: string, error: unknown): void };
 }) {
   const { backend, telegram } = deps;
+  const ai = deps.ai ?? null;
+
+  /**
+   * Короткий AI-коментар (рішення фази 9, п. 4). Спільний денний ліміт household вичерпано, AI
+   * впав чи назвав число не з дайджесту — дайджест іде лише з цифрами (п. 8).
+   */
+  async function comment(session: BotSession, householdId: string, text: string) {
+    if (!ai) return null;
+    try {
+      const res = await digestComment({
+        provider: ai,
+        digestText: text,
+        allowed: async () => {
+          const u = await session.services.households.aiUsage(householdId);
+          return u.spentUsd < u.limitUsd;
+        },
+      });
+      if (res.calls.length > 0) await session.llmCalls.record(householdId, res.calls);
+      return res.comment;
+    } catch (error) {
+      deps.log?.error('digest comment failed', error);
+      return null;
+    }
+  }
 
   async function recurringDue(job: QueueJob): Promise<number> {
     const occurrenceId = job.payload.occurrence_id;
@@ -76,9 +110,35 @@ export function createPlanningJobs(deps: {
         householdId: job.householdId,
         weekStart,
       });
+      const text = digestText(digest, households.length > 1);
       await telegram.sendMessage({
         chat_id: rcp.chatId,
-        text: digestText(digest, households.length > 1),
+        text: withComment(text, await comment(session, job.householdId, text)),
+      });
+      sent += 1;
+    }
+    return sent;
+  }
+
+  /** Фаза 9: підсумок завершеного бюджетного місяця — кожному отримувачу під його RLS. */
+  async function monthlyDigest(job: QueueJob): Promise<number> {
+    const monthKey = job.payload.month_key;
+    if (typeof monthKey !== 'string' || !/^\d{4}-\d{2}$/.test(monthKey)) return 0;
+    let sent = 0;
+    for (const rcp of await backend.digestRecipients(job.householdId)) {
+      const session = await backend.session(rcp.userId);
+      const households = (await session.services.households.list()).filter(
+        (h) => h.deletedAt === null,
+      );
+      if (!households.some((h) => h.id === job.householdId)) continue;
+      const digest = await session.services.digest.monthly({
+        householdId: job.householdId,
+        monthKey,
+      });
+      const text = monthlyDigestText(digest, households.length > 1);
+      await telegram.sendMessage({
+        chat_id: rcp.chatId,
+        text: withComment(text, await comment(session, job.householdId, text)),
       });
       sent += 1;
     }
@@ -94,6 +154,8 @@ export function createPlanningJobs(deps: {
           return priceCheck(job);
         case 'weekly_digest':
           return weeklyDigest(job);
+        case 'monthly_digest':
+          return monthlyDigest(job);
       }
     },
   };

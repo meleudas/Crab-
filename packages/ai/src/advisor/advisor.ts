@@ -41,6 +41,8 @@ export interface AdvisorRunInput {
   /** Для latency в журналі. */
   readonly timer?: () => number;
   readonly maxRounds?: number;
+  /** Після кожного виклику моделі — щоб ліміт враховував витрати поточного ходу. */
+  readonly onCall?: (call: AiCallRecord) => void;
 }
 
 export interface AdvisorRunResult {
@@ -114,6 +116,10 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
   const timer = input.timer ?? (() => Date.now());
   const maxRounds = input.maxRounds ?? 5;
   const calls: AiCallRecord[] = [];
+  const pushCall = (call: AiCallRecord) => {
+    calls.push(call);
+    input.onCall?.(call);
+  };
   const results: ToolResult[] = [];
   const actions: AdvisorAction[] = [];
   const toolsUsed: string[] = [];
@@ -158,15 +164,16 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
   let corrected = false;
   let lastUngrounded: readonly string[] = [];
 
-  const fallback = (status: AdvisorStatus) => {
+  const fallback = (status: AdvisorStatus, capped = false) => {
     const body = fallbackBody(results, actions);
-    return body === null
-      ? done('unavailable', UNAVAILABLE_TEXT, lastUngrounded)
-      : done(status, body, lastUngrounded);
+    if (body !== null) return done(status, body, lastUngrounded);
+    return capped
+      ? done('capped', ADVISOR_CAPPED_TEXT, lastUngrounded)
+      : done('unavailable', UNAVAILABLE_TEXT, lastUngrounded);
   };
 
   for (let round = 0; round < maxRounds + 1; round += 1) {
-    if (round > 0 && !(await input.allowed())) return fallback('fallback');
+    if (round > 0 && !(await input.allowed())) return fallback('fallback', true);
     const started = timer();
     let res;
     try {
@@ -177,7 +184,7 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
         maxTokens: 700,
       });
     } catch (error) {
-      calls.push({
+      pushCall({
         purpose: 'advisor',
         provider: provider.name,
         model: 'unknown',
@@ -193,7 +200,7 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
       return fallback('fallback');
     }
     const record = (status: AiCallRecord['status'], error: string | null) => {
-      calls.push({
+      pushCall({
         purpose: 'advisor',
         provider: provider.name,
         model: res.model,

@@ -30,6 +30,7 @@ import {
   money,
 } from '@crab/core';
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
+import { createSupabaseAdvisor } from './advisor.js';
 import { createSupabaseAnalytics } from './analytics.js';
 import { createSupabasePlanning } from './planning.js';
 
@@ -317,6 +318,7 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
   return {
     ...createSupabasePlanning(client, { unwrap, check, toDbMinor, tx }),
     ...createSupabaseAnalytics(client, { unwrap }),
+    ...createSupabaseAdvisor(client, { unwrap, check }),
     async listHouseholds(): Promise<Household[]> {
       const rows = unwrap(await client.rpc('my_households'));
       return rows.map((r) => {

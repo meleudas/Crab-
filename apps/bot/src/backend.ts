@@ -61,13 +61,13 @@ export interface BudgetCheckJob {
 }
 
 /** Задачі фази 7 у private.jobs. */
-export type PlanningJobKind = 'recurring_due' | 'price_check' | 'weekly_digest';
+export type PlanningJobKind = 'recurring_due' | 'price_check' | 'weekly_digest' | 'monthly_digest';
 
 export interface QueueJob {
   readonly id: string;
   readonly kind: PlanningJobKind;
   readonly householdId: string;
-  /** recurring_due: occurrence_id; price_check: local_date; weekly_digest: week_start. */
+  /** recurring_due: occurrence_id; price_check: local_date; weekly_digest: week_start; monthly_digest: month_key. */
   readonly payload: Readonly<Record<string, unknown>>;
   readonly attempts: number;
   readonly timeZone: string | null;
@@ -396,5 +396,25 @@ export function createMemoryBotBackend(
       `weekly_digest:${householdId}:${weekStart}`,
     );
   };
-  return { backend, repo, services, drafts, links, jobs, queue, enqueueDigest, llmCalls, alerts };
+  const enqueueMonthlyDigest = (householdId: string, monthKey: string) => {
+    enqueue(
+      'monthly_digest',
+      householdId,
+      { month_key: monthKey },
+      `monthly_digest:${householdId}:${monthKey}`,
+    );
+  };
+  return {
+    backend,
+    repo,
+    services,
+    drafts,
+    links,
+    jobs,
+    queue,
+    enqueueDigest,
+    enqueueMonthlyDigest,
+    llmCalls,
+    alerts,
+  };
 }

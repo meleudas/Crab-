@@ -54,6 +54,7 @@ import type {
   TgUpdate,
   TgUser,
 } from './telegram.js';
+import { createAdvisorFlow } from './advisor-flow.js';
 import { createPlanningFlow } from './planning-flow.js';
 import { createReceiptFlow } from './receipt-flow.js';
 import * as T from './texts.js';
@@ -93,6 +94,11 @@ const rows = <X>(items: readonly X[], size: number): X[][] => {
   return out;
 };
 
+/** Питання до порадника: закінчується «?» (з можливими емодзі/пробілами), не команда. */
+export function isQuestion(text: string): boolean {
+  return /\?\s*\p{Extended_Pictographic}*\s*$/u.test(text) && !text.startsWith('/');
+}
+
 const DATE_RE = /^(\d{1,2})[./](\d{1,2})(?:[./](\d{2}|\d{4}))?$/;
 const RATE_RE = /^\d+(?:[.,]\d{1,10})?$/;
 
@@ -112,6 +118,7 @@ export function createBot(deps: BotDeps) {
       logger: log,
       ...(deps.clock ? { clock: deps.clock } : {}),
       ...(deps.quietHours === false ? { quietHours: false } : {}),
+      ai,
     });
 
   /** Денний ліміт AI household (рішення фази 6): вичерпано — AI не викликаємо. */
@@ -133,6 +140,13 @@ export function createBot(deps: BotDeps) {
     aiAllowed: (ctx) => aiAllowed(ctx),
     budgetWarning: (ctx, date, categoryIds) => budgetWarning(ctx, date, categoryIds),
     afterSave: () => notifier.drain().then(() => undefined),
+  });
+
+  const advisor = createAdvisorFlow({
+    telegram,
+    ai,
+    log,
+    ...(deps.clock ? { clock: deps.clock } : {}),
   });
 
   const planning = createPlanningFlow({
@@ -243,6 +257,8 @@ export function createBot(deps: BotDeps) {
         return cmdToday(ctx);
       case '/month':
         return cmdMonth(ctx);
+      case '/ask':
+        return advisor.ask(ctx, text.slice(command.length));
       case '/goals':
         return planning.cmdGoals(ctx);
       case '/payments':
@@ -289,6 +305,8 @@ export function createBot(deps: BotDeps) {
       // це новий запис — попередня чернетка лишається з кнопками, але більше не чекає тексту
       await showCard(ctx, await ctx.session.drafts.update(waiting.id, { awaiting: null }));
     }
+    // Фаза 9: питання (закінчується «?») — до порадника, а не в чернетку запису.
+    if (isQuestion(text)) return advisor.ask(ctx, text);
 
     await entryDraft(ctx, text, new Date(message.date * 1000).toISOString(), {});
   }
@@ -778,6 +796,7 @@ export function createBot(deps: BotDeps) {
     else if (data.startsWith('d:')) notice = await onDraftButton(ctx, data);
     else if (data.startsWith('r:')) notice = await receipts.onButton(ctx, data);
     else if (/^(g|gu|rc|rp):/.test(data)) notice = await planning.onButton(ctx, q, data);
+    else if (data.startsWith('adv:')) notice = await advisor.onButton(ctx, q, data);
     await telegram.answerCallbackQuery({
       callback_query_id: q.id,
       ...(notice ? { text: notice } : {}),

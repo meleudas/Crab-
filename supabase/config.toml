@@ -432,3 +432,7 @@ enabled = true
 # вимкнено: вебхук захищено X-Telegram-Bot-Api-Secret-Token, /notify — X-Crab-Notifier-Secret.
 [functions.telegram-bot]
 verify_jwt = false
+
+# Веб-порадник (фаза 9): лише з JWT користувача — дані читаються під його RLS.
+[functions.advisor]
+verify_jwt = true
