@@ -153,7 +153,7 @@ const CURRENCY_HINTS: Readonly<Record<string, RegExp>> = {
 };
 
 /** Простий запис («кава 65», «таксі 240 вчора») — правила впорались, AI не потрібен. */
-function isSimple(text: string, entry: ParsedEntry): boolean {
+export function isSimpleEntry(text: string, entry: ParsedEntry): boolean {
   if (entry.kind !== 'transaction' || entry.amount.kind !== 'exact' || !entry.categoryId)
     return false;
   return text.trim().split(/\s+/).length <= 3;
@@ -298,7 +298,7 @@ export async function parseEntryWithAi(
   };
 
   if (!deps.provider) return viaRules('no_provider');
-  if (rules.kind !== 'error' && isSimple(text, rules)) return viaRules('simple');
+  if (rules.kind !== 'error' && isSimpleEntry(text, rules)) return viaRules('simple');
 
   const provider = deps.provider;
   const { user, aliases } = buildEntryPrompt({

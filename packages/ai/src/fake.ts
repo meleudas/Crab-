@@ -19,6 +19,8 @@ export function createFakeAiProvider(
     fallback?: Reply;
     /** Розпізнаний текст голосового (або помилка). */
     transcripts?: (string | AiProviderError)[];
+    /** Токени кожної відповіді (вартість = токени / 1 млн $) — для тестів денного ліміту. */
+    usage?: { inputTokens: number; outputTokens: number };
   } = {},
 ): AiProvider & {
   readonly requests: JsonCompletionRequest[];
@@ -49,7 +51,7 @@ export function createFakeAiProvider(
       return Promise.resolve({
         content,
         model: 'fake-parse',
-        usage: { inputTokens: 100, outputTokens: 30 },
+        usage: options.usage ?? { inputTokens: 100, outputTokens: 30 },
       });
     },
     transcribe(request) {

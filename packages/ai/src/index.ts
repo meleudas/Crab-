@@ -2,6 +2,7 @@ export {
   type AiCallRecord,
   type AiCallStatus,
   type AiErrorKind,
+  type AiImage,
   type AiProvider,
   AiProviderError,
   type AiPurpose,
@@ -13,6 +14,8 @@ export {
 } from './provider.js';
 export {
   OPENAI_DEFAULT_PARSE_MODEL,
+  OPENAI_DEFAULT_RECEIPT_MODEL,
+  toBase64,
   OPENAI_DEFAULT_TRANSCRIBE_MODEL,
   type OpenAiConfig,
   createOpenAiProvider,
@@ -30,6 +33,7 @@ export {
   type AiEntryResult,
   type ReviewField,
   amountsInText,
+  isSimpleEntry,
   parseEntryWithAi,
   validateAiOutput,
 } from './entry-parser.js';
@@ -39,6 +43,29 @@ export {
   EVAL_PHRASES,
   evalFixture,
   evaluateParser,
+  evaluateReceipts,
+  evaluateSyntheticReceipts,
+  SYNTHETIC_RECEIPTS,
   type EvalPhrase,
   type EvalReport,
+  type ReceiptEvalCase,
+  type ReceiptEvalReport,
 } from './eval/index.js';
+export {
+  RECEIPT_PROMPT_VERSION,
+  RECEIPT_SCHEMA,
+  RECEIPT_SYSTEM_PROMPT,
+  buildReceiptPrompt,
+} from './receipt-prompt.js';
+export {
+  type ItemCategorySource,
+  type ParsedReceipt,
+  type ParsedReceiptItem,
+  type ReceiptContext,
+  type ReceiptParseResult,
+  type ReceiptReviewField,
+  checkReceiptShape,
+  decimalToMinor,
+  parseReceiptWithAi,
+  validateReceipt,
+} from './receipt-parser.js';
