@@ -35,14 +35,14 @@ describe('householdMonthOf, calendar months (start day 1)', () => {
 });
 
 describe('householdMonthOf, custom start day', () => {
-  it('salary on the 25th: period runs 25th → 24th', () => {
+  it('salary on the 25th: period runs 25th → 24th and is labelled by the month it ends in', () => {
     expect(householdMonthOf(d('2026-11-24'), 25)).toEqual({
-      key: '2026-10',
+      key: '2026-11',
       start: '2026-10-25',
       end: '2026-11-25',
     });
     expect(householdMonthOf(d('2026-11-25'), 25)).toEqual({
-      key: '2026-11',
+      key: '2026-12',
       start: '2026-11-25',
       end: '2026-12-25',
     });
@@ -50,7 +50,7 @@ describe('householdMonthOf, custom start day', () => {
 
   it('wraps the year', () => {
     expect(householdMonthOf(d('2026-01-10'), 25)).toEqual({
-      key: '2025-12',
+      key: '2026-01',
       start: '2025-12-25',
       end: '2026-01-25',
     });
@@ -58,11 +58,12 @@ describe('householdMonthOf, custom start day', () => {
 
   it('works through February with start day 28', () => {
     expect(householdMonthOf(d('2026-02-28'), 28)).toEqual({
-      key: '2026-02',
+      key: '2026-03',
       start: '2026-02-28',
       end: '2026-03-28',
     });
-    expect(householdMonthOf(d('2026-03-01'), 28).key).toBe('2026-02');
+    expect(householdMonthOf(d('2026-03-01'), 28).key).toBe('2026-03');
+    expect(householdMonthOf(d('2026-02-27'), 28).key).toBe('2026-02');
   });
 
   it('rejects start days outside 1..28', () => {
@@ -78,6 +79,8 @@ describe('householdMonthOf, custom start day', () => {
         const next = nextHouseholdMonth(period, startDay);
         expect(next.start).toBe(period.end);
         expect(previousHouseholdMonth(next, startDay)).toEqual(period);
+        expect(householdMonthByKey(next.key, startDay)).toEqual(next);
+        expect(next.key).not.toBe(period.key);
         period = next;
       }
     }
@@ -87,7 +90,13 @@ describe('householdMonthOf, custom start day', () => {
 describe('householdMonthByKey and membership', () => {
   it('builds a period by key', () => {
     expect(householdMonthByKey('2026-11')).toEqual(householdMonthOf(d('2026-11-15')));
-    expect(householdMonthByKey('2026-10', 25).start).toBe('2026-10-25');
+    expect(householdMonthByKey('2026-11', 25)).toEqual({
+      key: '2026-11',
+      start: '2026-10-25',
+      end: '2026-11-25',
+    });
+    expect(householdMonthByKey('2026-01', 25).start).toBe('2025-12-25');
+    expect(householdMonthByKey('2026-03', 28).start).toBe('2026-02-28');
     expect(() => householdMonthByKey('2026-13')).toThrow();
     expect(() => householdMonthByKey('nov')).toThrow();
   });
