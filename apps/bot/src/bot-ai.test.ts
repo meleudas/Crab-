@@ -178,10 +178,10 @@ describe('голосові (фаза 5)', () => {
     expect(h.mem.llmCalls.every((c) => c.accepted === false)).toBe(true);
   });
 
-  it('фото чека — поки підказка (чеки — фаза 6)', async () => {
+  it('фото чека без AI — підказка писати текстом', async () => {
     const h = await createHarness();
     await h.link();
-    expect((await h.photo())?.text).toContain('Фото чеків зʼявляться');
+    expect((await h.photo())?.text).toContain('Розпізнавання чеків вимкнене');
   });
 });
 
@@ -209,7 +209,7 @@ describe('навчання категорій (фаза 5)', () => {
 });
 
 describe('алерти бюджетів у Telegram (фаза 5)', () => {
-  it('web-витрата → push; повтор того ж дня — тиша; наступного дня перевищення — push', async () => {
+  it('web-витрата → push; перетин 100% того ж дня — push; далі тиша (фаза 6: лише перетин порогу)', async () => {
     let now = '2026-11-24T10:00:00Z';
     const h = await createHarness({ clock: () => now });
     await h.link();
@@ -228,13 +228,12 @@ describe('алерти бюджетів у Telegram (фаза 5)', () => {
     expect(plain(h.tg.last(CHAT)?.text ?? '')).toBe(
       '⚠️ Бюджет «Кафе й ресторани»: використано 85% (850 грн з 1 000 грн).',
     );
-    await web('200'); // 105% того ж дня
+    await web('10'); // 86% — поріг не перетнуто, щоденних нагадувань немає
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 1, sent: 0 });
-    now = '2026-11-25T09:00:00Z';
-    await web('10');
+    await web('200'); // 106% того ж дня — перетнуто 100%
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 1, sent: 1 });
-    h.note('— (наступного дня ще 10 грн у web) —');
     expect(plain(h.tg.last(CHAT)?.text ?? '')).toContain('🚨 Бюджет «Кафе й ресторани» перевищено');
+    now = '2026-11-25T09:00:00Z';
     await web('10');
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 1, sent: 0 }); // рівень уже був цього місяця
   });
@@ -333,7 +332,6 @@ describe('стенограма фази 5', () => {
     h.note('— (у web записано «Таксі 700 грн»; cron → /notify) —');
     await h.bot.notifier.drain();
     h.flush();
-    await h.photo();
     expect(h.mem.repo.transactions.filter((t) => t.deletedAt === null)).toHaveLength(4);
     expect(h.mem.repo.transfers).toHaveLength(1);
     const file = process.env.BOT_TRANSCRIPT_FILE_P5;

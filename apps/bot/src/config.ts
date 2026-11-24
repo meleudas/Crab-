@@ -19,16 +19,18 @@ function required(env: Env, ...names: string[]): string {
   throw new MissingEnvError(names[0] ?? '');
 }
 
-/** AI-провайдер з env: OPENAI_API_KEY → OpenAI; без ключа — null (лише правила, без голосових). */
+/** AI-провайдер з env: OPENAI_API_KEY → OpenAI; без ключа — null (лише правила, без голосових і чеків). */
 export function aiFromEnv(env: Env): AiProvider | null {
   const apiKey = env('OPENAI_API_KEY');
   if (!apiKey) return null;
   const parseModel = env('OPENAI_PARSE_MODEL');
   const transcribeModel = env('OPENAI_TRANSCRIBE_MODEL');
+  const receiptModel = env('OPENAI_RECEIPT_MODEL');
   return createOpenAiProvider({
     apiKey,
     ...(parseModel ? { parseModel } : {}),
     ...(transcribeModel ? { transcribeModel } : {}),
+    ...(receiptModel ? { receiptModel } : {}),
   });
 }
 

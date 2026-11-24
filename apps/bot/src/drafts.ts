@@ -1,6 +1,6 @@
 import type { CurrencyCode, LocalDate, TransactionType } from '@crab/core';
 
-export type DraftKind = 'transaction' | 'transfer';
+export type DraftKind = 'transaction' | 'transfer' | 'receipt';
 export type DraftStatus = 'pending' | 'saved' | 'cancelled';
 /** Що бот чекає наступним текстовим повідомленням. */
 export type DraftAwaiting = 'amount' | 'date' | 'rate' | 'note';
@@ -27,6 +27,30 @@ export interface DraftPayload {
   fxRate: string | null;
   /** Як розпізнано запис (фаза 5). Чернетки фази 4 цього поля не мають. */
   ai?: DraftAi;
+  /** Чек (фаза 6): стан картки поверх рядка receipts. */
+  receipt?: DraftReceipt;
+}
+
+/**
+ * Картка чека: позиції й категорії живуть у receipt_items, тут — лише правки користувача
+ * до «Зберегти» (категорії позицій, сума, дата) і попередження.
+ */
+export interface DraftReceipt {
+  readonly receiptId: string;
+  /** Позиція (position) → вибрана категорія (null — без категорії). */
+  readonly edits: Readonly<Record<string, string | null>>;
+  /** Виправлена сума чека в мінімальних одиницях (рядок bigint) або null. */
+  readonly total: string | null;
+  /** Виправлена дата або null. */
+  readonly date: LocalDate | null;
+  readonly callIds: readonly string[];
+  /** Схожі збережені чеки (попередження, не блок). */
+  readonly similar: readonly {
+    readonly merchant: string | null;
+    readonly total: string | null;
+    readonly date: LocalDate | null;
+    readonly match: 'image' | 'details';
+  }[];
 }
 
 /** Метадані розпізнавання: для картки, навчання категорій і журналу llm_calls. */

@@ -74,6 +74,7 @@ describe.skipIf(!enabled)('бот фази 5 + Supabase (інтеграція)',
     const bot = createBot({
       telegram: tg,
       ai,
+      quietHours: false, // тест може йти вночі за Києвом
       backend: createSupabaseBotBackend({ url, anonKey, serviceRoleKey: serviceKey, jwtSecret }),
       logger: {
         error: (_m, e) => {
