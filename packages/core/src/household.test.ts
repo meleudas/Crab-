@@ -23,7 +23,7 @@ describe('household settings', () => {
       timeZone: 'UTC',
       monthStartDay: 25,
     });
-    expect(() => householdSettings({ baseCurrency: 'EUR' })).toThrow(UnknownCurrencyError);
+    expect(() => householdSettings({ baseCurrency: 'GBP' })).toThrow(UnknownCurrencyError);
     expect(() => householdSettings({ timeZone: 'Kyiv' })).toThrow(InvalidTimeZoneError);
     expect(() => householdSettings({ monthStartDay: 31 })).toThrow(InvalidMonthStartDayError);
   });

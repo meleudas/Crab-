@@ -1,4 +1,4 @@
-# Модель даних і доступу (фази 1–2)
+# Модель даних і доступу (фази 1–3)
 
 Міграції: `supabase/migrations/`. Тести: `supabase/tests/database/` (pgTAP). Типи для TS: `packages/core/src/db/database.types.ts` (`pnpm db:types`).
 
@@ -105,3 +105,42 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 Округлення FX у БД — half-even, як у ядрі (`private.round_half_even`).
 
 Тести: `04_household_lifecycle` (soft delete, відновлення, purge, останній учасник, перемикач, гранти), `05_transactions_rpc` (RPC, FX, ідемпотентність, undo і його вікно та конфлікти, зведення; сценарії owner / member / чужий користувач).
+
+## Фаза 3: курси НБУ, оцінка рахунків, перекази, бюджети
+
+Міграції `20261124150000_phase3_fx_nbu.sql`, `20261124150100_phase3_transfers_rpc.sql`, `20261124150200_phase3_budgets.sql`. До довідника валют додано `EUR`.
+
+### Курси НБУ
+
+- Глобальні курси (`fx_rates.household_id is null`, `source = 'nbu'`) пише лише сервер. Ручні курси household — його учасники (як і раніше).
+- `private.find_nbu_rate(from, to, date)` повертає останній опублікований курс (`rate_date <= date`) без обмеження вікна, тож на вихідні й свята береться курс п'ятниці / передсвятковий. Пари без гривні рахуються крос-курсом через UAH (округлення до 10 знаків), датою курсу вважається старіша з двох.
+- `private.find_fx_rate` (нові транзакції й перекази): спершу ручний курс household на саму дату, інакше НБУ. Тут змінено правило фази 2, де НБУ шукали лише за останні 7 днів.
+- Імпорт: `private.request_nbu_rates(date)` надсилає запит через `pg_net` до `https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json&date=YYYYMMDD` і пише його в `private.nbu_import_log`. `private.process_nbu_responses()` забирає відповіді й викликає `private.ingest_nbu_rates(jsonb)`. Той імпортує лише валюти з `currencies` і на повторі оновлює курс на ту саму дату.
+- Розклад `pg_cron`, у UTC: `nbu-rates-tomorrow` о 14:30 (курс на завтра, НБУ встановлює його по обіді), `nbu-rates-today` о 06:00 (страховка), `nbu-rates-process` кожні 10 хв. Якщо `pg_net` чи `pg_cron` немає (self-hosted Postgres), зовнішній job завантажує JSON НБУ і викликає `select private.ingest_nbu_rates('<json>'::jsonb);`.
+
+### Оцінка рахунків
+
+`account_valuations(household_id, on default today)` — security definer з перевіркою членства, як `account_balances`. Для кожного активного рахунку повертає баланс у його валюті (початковий + транзакції ± перекази) і `base_balance_minor` у базовій валюті household (half-even). Курс береться так: НБУ на дату, інакше останній ручний курс household. Також повертаються `fx_rate`, `fx_rate_source` і `fx_rate_date`. Якщо курсу немає, `base_balance_minor = null`: UI показує «немає курсу» і не додає такий рахунок у загальну суму (`accounts.netWorth`).
+
+### Перекази
+
+| RPC                                                                                                                                                | Що робить                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create_transfer(household, from, to, from_amount, to_amount?, fx_rate?, occurred_at?, local_date?, note?, source?, raw_input?, idempotency_key?)` | security invoker. Та сама валюта: `to = from`, без курсу (різні суми → `22023`). Різні валюти: `to_amount` (тоді курс = to / from, `manual`), або `fx_rate` (to = from × курс, half-even), або курс на дату (`find_fx_rate`). Якщо курсу немає — `P0002` / `fx_rate_missing`. Той самий рахунок або сума ≤ 0 → `22023`. Ідемпотентний. |
+| `update_transfer(id, patch jsonb)`                                                                                                                 | Ключі `from/to_account_id`, `from/to_amount_minor`, `fx_rate`, `occurred_at`, `local_date`, `note` (інші → `42501`). Ручний курс зберігається, якщо його явно не змінили.                                                                                                                                                              |
+| `delete_transfer(id)` / `undo_transfer(id)`                                                                                                        | soft delete; undo за `audit_log` з тим самим 15-хвилинним вікном і `40001`-конфліктом, що й у транзакцій.                                                                                                                                                                                                                              |
+
+Перекази не входять у `period_summary` і `budget_status`. `undo_last_action` (бот, фаза 4) поки скасовує лише транзакції.
+
+### Бюджети
+
+- `budgets(household_id, category_id null = загальний, amount_minor > 0, warn_pct 1–100 default 80, deleted_at)`. Активний бюджет на категорію (або загальний) може бути лише один (унікальний індекс `nulls not distinct`). Категорія — лише витратна (`23514`), змінювати її в бюджеті не можна.
+- RLS: читають усі учасники, створюють і змінюють лише owner. `DELETE` немає, архівують через `deleted_at`. Аудит — як для інших таблиць.
+- `budget_status(household, from, to)` — security invoker. Рахує витрачене (`base_amount_minor` витрат категорії разом із підкатегоріями; для загального — усі витрати), залишок, `used_pct` і статус: `exceeded` (> ліміту), `warning` (≥ порогу), `ok`. Member бачить витрачене лише по видимих йому транзакціях, як у зведенні.
+- Ліміт діє щомісяця, історії лімітів і rollover поки немає.
+
+### Системні категорії
+
+Перейменовувати й архівувати системні категорії може лише owner (RLS-політика фази 1). Власні категорії можуть змінювати всі учасники. Обидва сценарії перевіряє тест `08_budgets`.
+
+Тести: `06_fx_nbu` (імпорт, вихідні → курс п'ятниці, крос-курси, оцінка рахунків, ручний fallback, розклад cron), `07_transfers`, `08_budgets`.

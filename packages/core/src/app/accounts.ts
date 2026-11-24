@@ -1,8 +1,10 @@
 import { type CurrencyCode, isCurrencyCode } from '../money/currency.js';
-import { money } from '../money/money.js';
+import { type Money, money } from '../money/money.js';
 import { MoneyParseError, parseMoney } from '../money/parse.js';
 import { ValidationError } from './errors.js';
-import { ACCOUNT_TYPES, type Account, type AccountType, type AccountWithBalance } from './model.js';
+import type { LocalDate } from '../time/local-date.js';
+import { ACCOUNT_TYPES, type Account, type AccountType, type AccountValuation } from './model.js';
+import { loadHousehold } from './shared.js';
 import type { AccountPatchRecord, FinanceRepository } from './ports.js';
 
 function normalizeName(name: string): string {
@@ -31,27 +33,71 @@ function assertType(type: string): AccountType {
   return type as AccountType;
 }
 
+export interface NetWorth {
+  /** Сума в базовій валюті household. */
+  readonly total: Money;
+  readonly accounts: readonly AccountValuation[];
+  /** Id рахунків без курсу (не увійшли в total). */
+  readonly unvalued: readonly string[];
+}
+
 export function createAccountService(repo: FinanceRepository) {
+  /**
+   * Рахунки з балансами (рахує БД: початковий + транзакції ± перекази) і їх оцінкою
+   * в базовій валюті household за курсом НБУ на дату (за замовчуванням — сьогодні).
+   */
+  async function listWithBalances(
+    householdId: string,
+    options: { includeArchived?: boolean; on?: LocalDate } = {},
+  ): Promise<AccountValuation[]> {
+    const [household, accounts, valuations] = await Promise.all([
+      loadHousehold(repo, householdId),
+      repo.listAccounts(householdId),
+      repo.accountValuations(householdId, options.on),
+    ]);
+    const base = household.settings.baseCurrency;
+    const byId = new Map(valuations.map((v) => [v.accountId, v]));
+    return accounts
+      .filter((a) => (options.includeArchived ?? false) || !a.archived)
+      .map((a): AccountValuation => {
+        const v = byId.get(a.id);
+        const balance = money(v?.balanceMinor ?? a.openingBalance.amount, a.currency);
+        const baseMinor = a.currency === base ? balance.amount : (v?.baseBalanceMinor ?? null);
+        return {
+          ...a,
+          balance,
+          baseBalance: baseMinor === null ? null : money(baseMinor, base),
+          valuationRate:
+            v?.fxRate && v.fxRateSource && v.fxRateDate
+              ? { rate: v.fxRate, source: v.fxRateSource, date: v.fxRateDate }
+              : null,
+        };
+      })
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'uk'));
+  }
+
   return {
     list: (householdId: string) => repo.listAccounts(householdId),
 
-    /** Рахунки з балансами (баланс рахує БД: початковий + транзакції ± перекази). */
-    async listWithBalances(
-      householdId: string,
-      options: { includeArchived?: boolean } = {},
-    ): Promise<AccountWithBalance[]> {
-      const [accounts, balances] = await Promise.all([
-        repo.listAccounts(householdId),
-        repo.accountBalances(householdId),
-      ]);
-      const byId = new Map(balances.map((b) => [b.accountId, b.balanceMinor]));
-      return accounts
-        .filter((a) => (options.includeArchived ?? false) || !a.archived)
-        .map((a) => ({
-          ...a,
-          balance: money(byId.get(a.id) ?? a.openingBalance.amount, a.currency),
-        }))
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'uk'));
+    listWithBalances,
+
+    /**
+     * Загальний баланс (net worth) у базовій валюті: сума оцінок усіх активних рахунків.
+     * Рахунки без курсу не враховуються і повертаються в `unvalued`, щоб UI це показав.
+     */
+    async netWorth(householdId: string, on?: LocalDate): Promise<NetWorth> {
+      const household = await loadHousehold(repo, householdId);
+      const accounts = await listWithBalances(householdId, on ? { on } : {});
+      const base = household.settings.baseCurrency;
+      const valued = accounts.filter((a) => a.baseBalance !== null);
+      return {
+        total: money(
+          valued.reduce((acc, a) => acc + (a.baseBalance?.amount ?? 0n), 0n),
+          base,
+        ),
+        accounts,
+        unvalued: accounts.filter((a) => a.baseBalance === null).map((a) => a.id),
+      };
     },
 
     async create(input: {

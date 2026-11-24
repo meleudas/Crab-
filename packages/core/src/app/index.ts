@@ -5,6 +5,8 @@ import { createCategoryService } from './categories.js';
 import { createHouseholdService } from './households.js';
 import type { FinanceRepository } from './ports.js';
 import { createTransactionService } from './transactions.js';
+import { createTransferService } from './transfers.js';
+import { createBudgetService } from './budgets.js';
 
 export * from './errors.js';
 export * from './model.js';
@@ -16,7 +18,15 @@ export {
   type CategoryNode,
   type CategoryService,
 } from './categories.js';
-export type { AccountService } from './accounts.js';
+export type { AccountService, NetWorth } from './accounts.js';
+export type { TransferInput, TransferService, TransferUpdate } from './transfers.js';
+export {
+  DEFAULT_WARN_PCT,
+  type BudgetLine,
+  type BudgetOverview,
+  type BudgetService,
+} from './budgets.js';
+export type { PeriodQuery } from './shared.js';
 export type { HouseholdService } from './households.js';
 export type {
   TransactionInput,
@@ -26,9 +36,11 @@ export type {
 } from './transactions.js';
 export {
   createAccountService,
+  createBudgetService,
   createCategoryService,
   createHouseholdService,
   createTransactionService,
+  createTransferService,
 };
 
 /** Усі прикладні сервіси поверх одного репозиторію (web і бот створюють їх однаково). */
@@ -38,6 +50,8 @@ export function createFinanceServices(repo: FinanceRepository, clock: () => Inst
     accounts: createAccountService(repo),
     categories: createCategoryService(repo),
     transactions: createTransactionService(repo, clock),
+    transfers: createTransferService(repo, clock),
+    budgets: createBudgetService(repo, clock),
   };
 }
 

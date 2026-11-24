@@ -42,6 +42,9 @@ const CURRENCY_TOKENS: readonly (readonly [string, CurrencyCode])[] = (
     ['дол', 'USD'],
     ['usd', 'USD'],
     ['$', 'USD'],
+    ['євро', 'EUR'],
+    ['eur', 'EUR'],
+    ['€', 'EUR'],
   ] as const
 )
   .slice()

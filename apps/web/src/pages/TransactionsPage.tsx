@@ -1,19 +1,15 @@
 import {
+  type CategoryDelta,
   type CategoryTotal,
-  addDays,
   type LocalDate,
   type Transaction,
   buildCategoryTree,
-  householdMonthByKey,
-  householdMonthOf,
   money,
-  nextHouseholdMonth,
-  previousHouseholdMonth,
-  today,
 } from '@crab/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { DeltaBadge } from '../components/DeltaBadge';
+import { MonthNav, useMonthParams } from '../components/MonthNav';
 import { TransactionForm } from '../components/TransactionForm';
 import { useToast } from '../components/Toast';
 import { errorMessage, useI18n } from '../i18n';
@@ -28,23 +24,11 @@ export function TransactionsPage() {
   const services = useServices();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [params, setParams] = useSearchParams();
-  const startDay = household.settings.monthStartDay;
-
-  const currentKey = householdMonthOf(today(household.settings.timeZone), startDay).key;
-  const monthKey = params.get('m') ?? currentKey;
-  const month = safeMonth(monthKey, startDay) ?? householdMonthByKey(currentKey, startDay);
+  const { month, params, setParam, startDay } = useMonthParams();
   const accountId = params.get('account') ?? '';
   const categoryId = params.get('category') ?? '';
   const visibility = params.get('visibility') ?? '';
   const isShared = visibility === 'shared' ? true : visibility === 'personal' ? false : undefined;
-
-  const setParam = (name: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(name, value);
-    else next.delete(name);
-    setParams(next, { replace: true });
-  };
 
   const accounts = useAccounts(household.id);
   const categories = useCategories(household.id);
@@ -59,11 +43,17 @@ export function TransactionsPage() {
     queryFn: () => services.transactions.list({ ...filter, ...(categoryId ? { categoryId } : {}) }),
     placeholderData: keepPreviousData,
   });
-  const summary = useQuery({
-    queryKey: [...keys.summary(household.id), filter],
-    queryFn: () => services.transactions.summary(filter),
+  // Зведення місяця разом із попереднім — для порівняння «місяць до місяця».
+  const comparison = useQuery({
+    queryKey: [...keys.summary(household.id), 'compare', filter],
+    queryFn: () => services.transactions.compare(filter),
     placeholderData: keepPreviousData,
   });
+  const summary = comparison.data?.current;
+  const prevTitle = comparison.data ? fmtMonthTitle(comparison.data.previousMonth.end, locale) : '';
+  const deltaById = new Map<string | null, CategoryDelta>(
+    (comparison.data?.expenseByCategory ?? []).map((d) => [d.categoryId, d]),
+  );
 
   const [editing, setEditing] = useState<Transaction | 'new' | null>(null);
 
@@ -91,35 +81,13 @@ export function TransactionsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div className="month-nav">
-          <button
-            type="button"
-            aria-label={t('month.prev')}
-            onClick={() => {
-              setParam('m', previousHouseholdMonth(month, startDay).key);
-            }}
-          >
-            ‹
-          </button>
-          <div>
-            <h1>{fmtMonthTitle(month.end, locale)}</h1>
-            <p className="muted small">
-              {t('month.range', {
-                from: fmtDate(month.start, locale),
-                to: fmtDate(addDays(month.end, -1), locale),
-              })}
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label={t('month.next')}
-            onClick={() => {
-              setParam('m', nextHouseholdMonth(month, startDay).key);
-            }}
-          >
-            ›
-          </button>
-        </div>
+        <MonthNav
+          month={month}
+          startDay={startDay}
+          onChange={(key) => {
+            setParam('m', key);
+          }}
+        />
         <button
           type="button"
           className="primary"
@@ -135,19 +103,24 @@ export function TransactionsPage() {
       <section className="summary-cards" aria-label="summary">
         <div className="stat">
           <span className="muted">{t('summary.income')}</span>
-          <strong className="income">
-            {fmtMoney(summary.data?.income ?? money(0n, base), locale)}
-          </strong>
+          <strong className="income">{fmtMoney(summary?.income ?? money(0n, base), locale)}</strong>
+          {comparison.data && (
+            <DeltaBadge delta={comparison.data.income} good="up" vs={prevTitle} />
+          )}
         </div>
         <div className="stat">
           <span className="muted">{t('summary.expense')}</span>
           <strong className="expense">
-            {fmtMoney(summary.data?.expense ?? money(0n, base), locale)}
+            {fmtMoney(summary?.expense ?? money(0n, base), locale)}
           </strong>
+          {comparison.data && (
+            <DeltaBadge delta={comparison.data.expense} good="down" vs={prevTitle} />
+          )}
         </div>
         <div className="stat">
           <span className="muted">{t('summary.net')}</span>
-          <strong>{fmtMoney(summary.data?.net ?? money(0n, base), locale, { sign: true })}</strong>
+          <strong>{fmtMoney(summary?.net ?? money(0n, base), locale, { sign: true })}</strong>
+          {comparison.data && <DeltaBadge delta={comparison.data.net} good="up" vs={prevTitle} />}
         </div>
       </section>
 
@@ -281,15 +254,35 @@ export function TransactionsPage() {
 
         <section className="card">
           <h2>{t('summary.byCategory')}</h2>
-          {(summary.data?.expenseByCategory ?? []).length === 0 ? (
+          {(summary?.expenseByCategory ?? []).length === 0 ? (
             <p className="empty">{t('summary.empty')}</p>
           ) : (
             <ul className="breakdown">
-              {(summary.data?.expenseByCategory ?? []).map((c) => (
-                <BreakdownRow key={c.categoryId ?? 'none'} item={c} />
+              {(summary?.expenseByCategory ?? []).map((c) => (
+                <BreakdownRow
+                  key={c.categoryId ?? 'none'}
+                  item={c}
+                  delta={deltaById.get(c.categoryId)}
+                />
               ))}
             </ul>
           )}
+          {(() => {
+            const gone = (comparison.data?.expenseByCategory ?? []).filter(
+              (d) => d.current.amount === 0n,
+            );
+            return gone.length > 0 ? (
+              <p className="muted small">
+                {t('compare.gone', { month: prevTitle })}{' '}
+                {gone
+                  .map(
+                    (d) =>
+                      `${d.name ?? t('summary.uncategorized')} (${fmtMoney(d.previous, locale)})`,
+                  )
+                  .join(', ')}
+              </p>
+            ) : null;
+          })()}
         </section>
       </div>
 
@@ -331,7 +324,7 @@ export function TransactionsPage() {
   );
 }
 
-function BreakdownRow({ item }: { item: CategoryTotal }) {
+function BreakdownRow({ item, delta }: { item: CategoryTotal; delta: CategoryDelta | undefined }) {
   const { t, locale } = useI18n();
   return (
     <li>
@@ -340,7 +333,10 @@ function BreakdownRow({ item }: { item: CategoryTotal }) {
           {item.icon ? `${item.icon} ` : ''}
           {item.name ?? t('summary.uncategorized')}
         </span>
-        <span>{fmtMoney(item.total, locale)}</span>
+        <span>
+          {fmtMoney(item.total, locale)}
+          {delta && <DeltaBadge delta={delta} good="down" compact />}
+        </span>
       </div>
       <div className="bar" aria-hidden>
         <span style={{ width: `${String(Math.max(2, Math.round(item.share * 100)))}%` }} />
@@ -357,14 +353,6 @@ function BreakdownRow({ item }: { item: CategoryTotal }) {
       )}
     </li>
   );
-}
-
-function safeMonth(key: string, startDay: number) {
-  try {
-    return householdMonthByKey(key, startDay);
-  } catch {
-    return null;
-  }
 }
 
 function groupByDate(items: readonly Transaction[]): [LocalDate, Transaction[]][] {

@@ -37,3 +37,10 @@ export function fmtMonthTitle(endExclusive: LocalDate, locale: Locale): string {
   }).format(new Date(Date.UTC(d.year, d.month - 1, 15)));
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** Курс для показу: до 4 знаків після коми (у БД — повна точність). */
+export function fmtRate(rate: string, locale: Locale): string {
+  return new Intl.NumberFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
+    maximumFractionDigits: 4,
+  }).format(Number(rate));
+}

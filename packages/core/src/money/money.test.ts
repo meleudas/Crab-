@@ -50,7 +50,7 @@ describe('money()', () => {
 
   it('normalizes and validates currency codes', () => {
     expect(money(1, 'usd').currency).toBe('USD');
-    expect(() => money(1, 'EUR')).toThrow(UnknownCurrencyError);
+    expect(() => money(1, 'GBP')).toThrow(UnknownCurrencyError);
   });
 
   it('is immutable', () => {
