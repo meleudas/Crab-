@@ -19,6 +19,7 @@ import {
   isCurrencyCode,
   localDateOf,
   now,
+  parseLocalDate,
   type InstantInput,
 } from '@crab/core';
 import type { ChatTool } from '../provider.js';
@@ -565,8 +566,13 @@ export async function runTool(ctx: ToolContext, name: string, args: Args): Promi
         amount,
         ...(monthKey ? { monthKey } : {}),
       });
+      // Період і фільтри дії — як у відповідях-аналітиці (SPEC §13 п. 62): місяць ліміту й категорія.
+      const { scope } = await resolveQuery(ctx, {
+        ...(monthKey ? { month: monthKey } : {}),
+        ...(category ? { category } : {}),
+      });
       return {
-        scope: null,
+        scope: scope.replace(/; валюта: [A-Z]{3}$/, ''),
         facts: [`Пропозиція: ${action.summary} — чекає підтвердження`],
         data: {
           proposal: action.summary,
@@ -590,8 +596,9 @@ export async function runTool(ctx: ToolContext, name: string, args: Args): Promi
         ...(priority !== undefined ? { priority } : {}),
         ...(typeof shared === 'boolean' ? { isShared: shared } : {}),
       });
+      const today = localDateOf((ctx.clock ?? now)(), household.settings.timeZone);
       return {
-        scope: null,
+        scope: `Період: з ${dmy(today)} ${deadline ? `до ${dmy(parseLocalDate(deadline))}` : 'без дедлайну'}; фільтри: немає`,
         facts: [`Пропозиція: ${action.summary} — чекає підтвердження`],
         data: {
           proposal: action.summary,

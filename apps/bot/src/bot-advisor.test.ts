@@ -109,6 +109,8 @@ describe('фаза 9: порадник у Telegram', () => {
     expect(monthly).toMatch(/^💬 /);
     expect(h.mem.llmCalls.filter((c) => c.purpose === 'digest_comment')).toHaveLength(2);
     expect(ai.chats.every((c) => c.tools === undefined)).toBe(true);
+    const digestFile = process.env.BOT_DIGEST_FILE_P9;
+    if (digestFile) writeFileSync(digestFile, `${weekly}\n\n────────\n\n${monthly}\n`);
 
     // AI вигадав число → коментар відкинуто, цифри йдуть як є
     ai.pushChat('Ви заощадили 99 999 грн!');
