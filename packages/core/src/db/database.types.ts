@@ -509,6 +509,7 @@ export type Database = {
       };
       households: {
         Row: {
+          ai_daily_limit_usd: number;
           base_currency: string;
           created_at: string;
           created_by: string | null;
@@ -522,6 +523,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          ai_daily_limit_usd?: number;
           base_currency?: string;
           created_at?: string;
           created_by?: string | null;
@@ -534,6 +536,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          ai_daily_limit_usd?: number;
           base_currency?: string;
           created_at?: string;
           created_by?: string | null;
@@ -742,6 +745,156 @@ export type Database = {
           },
         ];
       };
+      receipt_items: {
+        Row: {
+          amount_minor: number;
+          category_id: string | null;
+          category_source: string | null;
+          household_id: string;
+          id: string;
+          name: string;
+          needs_review: boolean;
+          position: number;
+          quantity: string | null;
+          receipt_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor: number;
+          category_id?: string | null;
+          category_source?: string | null;
+          household_id: string;
+          id?: string;
+          name: string;
+          needs_review?: boolean;
+          position: number;
+          quantity?: string | null;
+          receipt_id: string;
+        };
+        Update: {
+          amount_minor?: number;
+          category_id?: string | null;
+          category_source?: string | null;
+          household_id?: string;
+          id?: string;
+          name?: string;
+          needs_review?: boolean;
+          position?: number;
+          quantity?: string | null;
+          receipt_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'receipt_items_household_id_category_id_fkey';
+            columns: ['household_id', 'category_id'];
+            isOneToOne: false;
+            referencedRelation: 'categories';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'receipt_items_household_id_receipt_id_fkey';
+            columns: ['household_id', 'receipt_id'];
+            isOneToOne: false;
+            referencedRelation: 'receipts';
+            referencedColumns: ['household_id', 'id'];
+          },
+        ];
+      };
+      receipts: {
+        Row: {
+          account_id: string | null;
+          confidence: number | null;
+          created_at: string;
+          currency: string | null;
+          fiscal_number: string | null;
+          household_id: string;
+          id: string;
+          image_hash: string;
+          is_shared: boolean;
+          merchant: string | null;
+          mime_type: string | null;
+          ocr_payload: Json | null;
+          purchased_on: string | null;
+          review: string[];
+          saved_at: string | null;
+          source: string;
+          status: string;
+          storage_path: string | null;
+          total_minor: number | null;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id?: string | null;
+          confidence?: number | null;
+          created_at?: string;
+          currency?: string | null;
+          fiscal_number?: string | null;
+          household_id: string;
+          id?: string;
+          image_hash: string;
+          is_shared?: boolean;
+          merchant?: string | null;
+          mime_type?: string | null;
+          ocr_payload?: Json | null;
+          purchased_on?: string | null;
+          review?: string[];
+          saved_at?: string | null;
+          source?: string;
+          status?: string;
+          storage_path?: string | null;
+          total_minor?: number | null;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          account_id?: string | null;
+          confidence?: number | null;
+          created_at?: string;
+          currency?: string | null;
+          fiscal_number?: string | null;
+          household_id?: string;
+          id?: string;
+          image_hash?: string;
+          is_shared?: boolean;
+          merchant?: string | null;
+          mime_type?: string | null;
+          ocr_payload?: Json | null;
+          purchased_on?: string | null;
+          review?: string[];
+          saved_at?: string | null;
+          source?: string;
+          status?: string;
+          storage_path?: string | null;
+          total_minor?: number | null;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'receipts_household_id_account_id_fkey';
+            columns: ['household_id', 'account_id'];
+            isOneToOne: false;
+            referencedRelation: 'accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'receipts_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'receipts_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
       telegram_link_tokens: {
         Row: {
           created_at: string;
@@ -847,6 +1000,7 @@ export type Database = {
           note: string | null;
           occurred_at: string;
           raw_input: string | null;
+          receipt_id: string | null;
           source: Database['public']['Enums']['transaction_source'];
           type: Database['public']['Enums']['transaction_type'];
           updated_at: string;
@@ -873,6 +1027,7 @@ export type Database = {
           note?: string | null;
           occurred_at?: string;
           raw_input?: string | null;
+          receipt_id?: string | null;
           source?: Database['public']['Enums']['transaction_source'];
           type: Database['public']['Enums']['transaction_type'];
           updated_at?: string;
@@ -898,6 +1053,7 @@ export type Database = {
           note?: string | null;
           occurred_at?: string;
           raw_input?: string | null;
+          receipt_id?: string | null;
           source?: Database['public']['Enums']['transaction_source'];
           type?: Database['public']['Enums']['transaction_type'];
           updated_at?: string;
@@ -931,6 +1087,13 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: 'households';
             referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'transactions_receipt_fk';
+            columns: ['household_id', 'receipt_id'];
+            isOneToOne: false;
+            referencedRelation: 'receipts';
+            referencedColumns: ['household_id', 'id'];
           },
         ];
       };
@@ -1080,6 +1243,14 @@ export type Database = {
           fx_rate_source: Database['public']['Enums']['fx_rate_source'];
         }[];
       };
+      ai_usage_today: {
+        Args: { p_household_id: string };
+        Returns: {
+          limit_usd: number;
+          local_date: string;
+          spent_usd: number;
+        }[];
+      };
       bot_budget_recipients: {
         Args: { p_household_id: string };
         Returns: {
@@ -1094,9 +1265,11 @@ export type Database = {
           household_id: string;
           id: number;
           payload: Json;
+          time_zone: string;
         }[];
       };
       bot_claim_update: { Args: { p_update_id: number }; Returns: boolean };
+      bot_defer_job: { Args: { p_job_id: number; p_until: string }; Returns: undefined };
       bot_finish_job: { Args: { p_error?: string; p_job_id: number }; Returns: undefined };
       bot_release_update: { Args: { p_update_id: number }; Returns: undefined };
       bot_resolve_telegram_user: { Args: { p_telegram_user_id: number }; Returns: string };
@@ -1117,6 +1290,48 @@ export type Database = {
       claim_budget_alert: {
         Args: { p_budget_id: string; p_level: string; p_local_date: string; p_month: string };
         Returns: boolean;
+      };
+      confirm_receipt: {
+        Args: {
+          p_account_id: string;
+          p_items?: Json;
+          p_merchant?: string;
+          p_purchased_on?: string;
+          p_receipt_id: string;
+          p_total_minor?: number;
+        };
+        Returns: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          deleted_at: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          is_shared: boolean;
+          local_date: string;
+          merchant: string | null;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          receipt_id: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        }[];
+        SetofOptions: {
+          from: '*';
+          to: 'transactions';
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
       };
       consume_telegram_link_token: {
         Args: { p_telegram_user_id: number; p_telegram_username?: string; p_token: string };
@@ -1140,6 +1355,44 @@ export type Database = {
           invite_id: string;
           token: string;
         }[];
+      };
+      create_receipt: {
+        Args: {
+          p_household_id: string;
+          p_image_hash: string;
+          p_is_shared?: boolean;
+          p_mime_type?: string;
+          p_source?: string;
+        };
+        Returns: {
+          account_id: string | null;
+          confidence: number | null;
+          created_at: string;
+          currency: string | null;
+          fiscal_number: string | null;
+          household_id: string;
+          id: string;
+          image_hash: string;
+          is_shared: boolean;
+          merchant: string | null;
+          mime_type: string | null;
+          ocr_payload: Json | null;
+          purchased_on: string | null;
+          review: string[];
+          saved_at: string | null;
+          source: string;
+          status: string;
+          storage_path: string | null;
+          total_minor: number | null;
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'receipts';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
       };
       create_telegram_link_token: {
         Args: { p_household_id: string };
@@ -1187,6 +1440,7 @@ export type Database = {
           note: string | null;
           occurred_at: string;
           raw_input: string | null;
+          receipt_id: string | null;
           source: Database['public']['Enums']['transaction_source'];
           type: Database['public']['Enums']['transaction_type'];
           updated_at: string;
@@ -1264,6 +1518,7 @@ export type Database = {
           note: string | null;
           occurred_at: string;
           raw_input: string | null;
+          receipt_id: string | null;
           source: Database['public']['Enums']['transaction_source'];
           type: Database['public']['Enums']['transaction_type'];
           updated_at: string;
@@ -1304,6 +1559,19 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      discard_receipt: { Args: { p_receipt_id: string }; Returns: string };
+      find_similar_receipts: {
+        Args: { p_receipt_id: string };
+        Returns: {
+          currency: string;
+          id: string;
+          match: string;
+          merchant: string;
+          purchased_on: string;
+          saved_at: string;
+          total_minor: number;
+        }[];
       };
       learn_merchant_rule: {
         Args: { p_category_id: string; p_household_id: string; p_pattern: string };
@@ -1365,6 +1633,10 @@ export type Database = {
       };
       restore_household: { Args: { p_household_id: string }; Returns: undefined };
       revoke_household_invite: { Args: { p_invite_id: string }; Returns: undefined };
+      set_ai_daily_limit: {
+        Args: { p_household_id: string; p_limit_usd: number };
+        Returns: undefined;
+      };
       set_budget_limit: {
         Args: {
           p_amount_minor: number;
@@ -1389,6 +1661,50 @@ export type Database = {
         Args: { p_account_id: string; p_household_id: string };
         Returns: undefined;
       };
+      set_receipt_parse: {
+        Args: {
+          p_confidence?: number;
+          p_currency?: string;
+          p_fiscal_number?: string;
+          p_items?: Json;
+          p_merchant?: string;
+          p_ocr_payload?: Json;
+          p_purchased_on?: string;
+          p_receipt_id: string;
+          p_review?: string[];
+          p_status: string;
+          p_total_minor?: number;
+        };
+        Returns: {
+          account_id: string | null;
+          confidence: number | null;
+          created_at: string;
+          currency: string | null;
+          fiscal_number: string | null;
+          household_id: string;
+          id: string;
+          image_hash: string;
+          is_shared: boolean;
+          merchant: string | null;
+          mime_type: string | null;
+          ocr_payload: Json | null;
+          purchased_on: string | null;
+          review: string[];
+          saved_at: string | null;
+          source: string;
+          status: string;
+          storage_path: string | null;
+          total_minor: number | null;
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'receipts';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       touch_merchant_rule: { Args: { p_rule_id: string }; Returns: undefined };
       undo_last_action: {
         Args: { p_household_id: string };
@@ -1412,6 +1728,7 @@ export type Database = {
           note: string | null;
           occurred_at: string;
           raw_input: string | null;
+          receipt_id: string | null;
           source: Database['public']['Enums']['transaction_source'];
           type: Database['public']['Enums']['transaction_type'];
           updated_at: string;
@@ -1453,6 +1770,7 @@ export type Database = {
           note: string | null;
           occurred_at: string;
           raw_input: string | null;
+          receipt_id: string | null;
           source: Database['public']['Enums']['transaction_source'];
           type: Database['public']['Enums']['transaction_type'];
           updated_at: string;
@@ -1516,6 +1834,7 @@ export type Database = {
           note: string | null;
           occurred_at: string;
           raw_input: string | null;
+          receipt_id: string | null;
           source: Database['public']['Enums']['transaction_source'];
           type: Database['public']['Enums']['transaction_type'];
           updated_at: string;

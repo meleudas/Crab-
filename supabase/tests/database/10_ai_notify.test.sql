@@ -113,8 +113,9 @@ select tests.remember('budget', (select budget_id::text from public.set_budget_l
 select tests.login_as(tests.id('a_member'));
 select is(public.claim_budget_alert(tests.id('budget'), '2026-11-01', 'warning', '2026-11-24'), true, 'перший алерт рівня → надіслати');
 select is(public.claim_budget_alert(tests.id('budget'), '2026-11-01', 'warning', '2026-11-25'), false, 'той самий рівень у місяці → ні');
-select is(public.claim_budget_alert(tests.id('budget'), '2026-11-01', 'exceeded', '2026-11-24'), false, 'інший рівень того ж дня → ні (раз на день)');
-select is(public.claim_budget_alert(tests.id('budget'), '2026-11-01', 'exceeded', '2026-11-25'), true, 'інший рівень наступного дня → так');
+-- фаза 6: обмеження «раз на день» прибрано — перетин нового порогу надсилається одразу
+select is(public.claim_budget_alert(tests.id('budget'), '2026-11-01', 'exceeded', '2026-11-24'), true, 'інший рівень того ж дня → так (фаза 6)');
+select is(public.claim_budget_alert(tests.id('budget'), '2026-11-01', 'exceeded', '2026-11-25'), false, 'рівень уже був цього місяця → ні');
 select is(public.claim_budget_alert(tests.id('budget'), '2026-12-01', 'warning', '2026-12-01'), true, 'новий місяць → знову');
 select tests.login_as(tests.id('a_owner'));
 select is(public.claim_budget_alert(tests.id('budget'), '2026-11-01', 'warning', '2026-11-24'), true, 'алерти кожного користувача окремо');
