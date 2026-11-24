@@ -1,7 +1,7 @@
 import { money } from '@crab/core';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { memoryServices, renderApp, seedHousehold } from './test/render';
 
 const text = (el: Element | null | undefined) => el?.textContent.replace(/\u00A0/g, ' ') ?? '';
@@ -156,7 +156,7 @@ describe('web: курс у формі переказу', () => {
 });
 
 describe('web: бюджети', () => {
-  it('власник задає загальний і категорійний ліміт; статуси й залишок', async () => {
+  it('загальний і категорійний ліміт на місяць; статуси й залишок', async () => {
     const user = userEvent.setup();
     const { services } = memoryServices();
     const { hid, card, groceries, food } = await seedHousehold(services);
@@ -169,14 +169,14 @@ describe('web: бюджети', () => {
     });
     renderApp(services, '/budgets');
     expect(await screen.findByText('Бюджетів ще немає — задайте ліміт праворуч.')).toBeTruthy();
-    const form = screen.getByRole('form', { name: 'Задати ліміт' });
-    await user.type(within(form).getByLabelText('Ліміт на місяць, UAH'), '5000');
+    const form = screen.getByRole('form', { name: /^Ліміт на листопад 2026/ });
+    await user.type(within(form).getByLabelText('Ліміт, UAH'), '5000');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
     const total = await screen.findByRole('progressbar', { name: 'Загальний (усі витрати)' });
     expect(total.getAttribute('aria-valuenow')).toBe('18');
 
     await user.selectOptions(within(form).getByLabelText('Бюджет'), food.id);
-    await user.type(within(form).getByLabelText('Ліміт на місяць, UAH'), '1000');
+    await user.type(within(form).getByLabelText('Ліміт, UAH'), '1000');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
     const bar = await screen.findByRole('progressbar', { name: '🍽 Їжа' });
     const line = bar.closest('li');
@@ -185,7 +185,7 @@ describe('web: бюджети', () => {
 
     // редагування: підставляє ліміт у форму, повторне збереження оновлює
     await user.click(within(line as HTMLElement).getByRole('button', { name: 'Редагувати' }));
-    const input = within(form).getByLabelText('Ліміт на місяць, UAH');
+    const input = within(form).getByLabelText('Ліміт, UAH');
     expect((input as HTMLInputElement).value).toBe('1000');
     await user.clear(input);
     await user.type(input, '800');
@@ -203,10 +203,126 @@ describe('web: бюджети', () => {
     const { services } = memoryServices();
     await seedHousehold(services);
     renderApp(services, '/budgets');
-    const form = await screen.findByRole('form', { name: 'Задати ліміт' });
-    await user.type(within(form).getByLabelText('Ліміт на місяць, UAH'), '0');
+    const form = await screen.findByRole('form', { name: /^Ліміт на листопад 2026/ });
+    await user.type(within(form).getByLabelText('Ліміт, UAH'), '0');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
     expect(await within(form).findByText('Сума має бути більшою за нуль')).toBeTruthy();
+  });
+});
+
+describe('web: бюджети по місяцях (фаза 4)', () => {
+  it('наступний місяць успадковує ліміт; новий ліміт діє з місяця, минулий не змінюється; історія', async () => {
+    const user = userEvent.setup();
+    const { services } = memoryServices();
+    await seedHousehold(services);
+    renderApp(services, '/budgets');
+    const nov = await screen.findByRole('form', { name: /^Ліміт на листопад 2026/ });
+    await user.type(within(nov).getByLabelText('Ліміт, UAH'), '5000');
+    await user.click(within(nov).getByRole('button', { name: 'Зберегти' }));
+    expect(await screen.findByText('ліміт задано на цей місяць')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Наступний місяць' }));
+    const dec = await screen.findByRole('form', { name: /^Ліміт на грудень 2026/ });
+    expect(await screen.findByText(/ліміт діє з місяця: Листопад 2026/)).toBeTruthy();
+    const line = screen.getByRole('progressbar', { name: 'Загальний (усі витрати)' }).closest('li');
+    await user.click(within(line as HTMLElement).getByRole('button', { name: 'Редагувати' }));
+    const input = within(dec).getByLabelText('Ліміт, UAH');
+    await user.clear(input);
+    await user.type(input, '7000');
+    await user.click(within(dec).getByRole('button', { name: 'Зберегти' }));
+    expect(await screen.findByText('ліміт задано на цей місяць')).toBeTruthy();
+    const history = await screen.findByLabelText('Історія лімітів');
+    await waitFor(() => {
+      expect(
+        within(history)
+          .getAllByRole('listitem')
+          .map((li) => text(li)),
+      ).toEqual(['Грудень 2026 р. і далі7 000 грн', 'Листопад 2026 р. і далі5 000 грн']);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Попередній місяць' }));
+    await screen.findByRole('form', { name: /^Ліміт на листопад 2026/ });
+    await waitFor(() => {
+      expect(
+        text(
+          screen
+            .getByRole('progressbar', { name: 'Загальний (усі витрати)' })
+            .closest('li')
+            ?.querySelector('.breakdown-head span'),
+        ),
+      ).toBe('0 грн / 5 000 грн');
+    });
+  });
+
+  it('учасник (не власник) теж керує бюджетами', async () => {
+    const user = userEvent.setup();
+    const { services, repo } = memoryServices();
+    await seedHousehold(services);
+    const h = repo.households[0];
+    if (h) repo.households[0] = { ...h, role: 'member' };
+    renderApp(services, '/budgets');
+    const form = await screen.findByRole('form', { name: /^Ліміт на листопад 2026/ });
+    await user.type(within(form).getByLabelText('Ліміт, UAH'), '300');
+    await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
+    expect(
+      await screen.findByRole('progressbar', { name: 'Загальний (усі витрати)' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'В архів' })).toBeTruthy();
+  });
+});
+
+describe('web: Telegram у налаштуваннях', () => {
+  it('без username бота — підказка; рахунок бота за замовчуванням зберігається', async () => {
+    const user = userEvent.setup();
+    const { services } = memoryServices();
+    const { hid, card } = await seedHousehold(services);
+    renderApp(services, '/settings');
+    const section = await screen.findByRole('region', { name: 'Telegram-бот' });
+    expect(
+      within(section).getByText(
+        'Telegram не привʼязано. Привʼяжіть, щоб записувати витрати з телефона.',
+      ),
+    ).toBeTruthy();
+    const select = within(section).getByLabelText<HTMLSelectElement>(
+      'Рахунок бота за замовчуванням',
+    );
+    await waitFor(() => {
+      expect(select.disabled).toBe(false);
+    });
+    await user.selectOptions(select, card.id);
+    await waitFor(async () => {
+      expect((await services.households.settings(hid)).defaultAccountId).toBe(card.id);
+    });
+  });
+});
+
+describe('web: привʼязка Telegram', () => {
+  it('посилання t.me/<bot>?start=<token>, статус привʼязки і відвʼязка', async () => {
+    vi.stubEnv('VITE_TELEGRAM_BOT_USERNAME', 'crab_family_bot');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    try {
+      const user = userEvent.setup();
+      const { services, repo } = memoryServices();
+      await seedHousehold(services);
+      const view = renderApp(services, '/settings');
+      const section = await screen.findByRole('region', { name: 'Telegram-бот' });
+      await user.click(within(section).getByRole('button', { name: 'Привʼязати Telegram' }));
+      const open = await within(section).findByRole('link', { name: 'Відкрити в Telegram' });
+      const href = open.getAttribute('href') ?? '';
+      expect(href).toMatch(/^https:\/\/t\.me\/crab_family_bot\?start=\w+$/);
+      expect(within(section).getByText(/діє 10 хвилин/)).toBeTruthy();
+      // бот спожив токен → після перезавантаження сторінки видно привʼязку
+      repo.linkTelegram(href.split('start=')[1] ?? '', 'maksym');
+      view.unmount();
+      renderApp(services, '/settings');
+      const again = await screen.findByRole('region', { name: 'Telegram-бот' });
+      expect(await within(again).findByText(/Привʼязано: @maksym/)).toBeTruthy();
+      await user.click(within(again).getByRole('button', { name: 'Відвʼязати' }));
+      expect(await within(again).findByText(/Telegram не привʼязано/)).toBeTruthy();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
   });
 });
 

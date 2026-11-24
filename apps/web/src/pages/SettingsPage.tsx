@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type SyntheticEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ErrorBanner, Field } from '../components/Field';
+import { TelegramSettings } from '../components/TelegramSettings';
 import { useToast } from '../components/Toast';
 import { errorMessage, useI18n } from '../i18n';
 import { householdsKey, useHousehold, useHouseholds } from '../lib/household';
@@ -188,6 +189,7 @@ export function SettingsPage() {
             </div>
           )}
         </section>
+        <TelegramSettings botUsername={import.meta.env.VITE_TELEGRAM_BOT_USERNAME} />
       </div>
     </div>
   );

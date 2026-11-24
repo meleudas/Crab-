@@ -134,13 +134,39 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 
 ### Бюджети
 
-- `budgets(household_id, category_id null = загальний, amount_minor > 0, warn_pct 1–100 default 80, deleted_at)`. Активний бюджет на категорію (або загальний) може бути лише один (унікальний індекс `nulls not distinct`). Категорія — лише витратна (`23514`), змінювати її в бюджеті не можна.
-- RLS: читають усі учасники, створюють і змінюють лише owner. `DELETE` немає, архівують через `deleted_at`. Аудит — як для інших таблиць.
+- `budgets(household_id, category_id null = загальний, warn_pct 1–100 default 80, deleted_at)` (ліміт із фази 4 — у `budget_limits`). Активний бюджет на категорію (або загальний) може бути лише один (унікальний індекс `nulls not distinct`). Категорія — лише витратна (`23514`), змінювати її в бюджеті не можна.
+- RLS: читають усі учасники; з фази 4 створюють і змінюють теж усі учасники (у фазі 3 — лише owner). `DELETE` немає, архівують через `deleted_at`. Аудит — як для інших таблиць.
 - `budget_status(household, from, to)` — security invoker. Рахує витрачене (`base_amount_minor` витрат категорії разом із підкатегоріями; для загального — усі витрати), залишок, `used_pct` і статус: `exceeded` (> ліміту), `warning` (≥ порогу), `ok`. Member бачить витрачене лише по видимих йому транзакціях, як у зведенні.
-- Ліміт діє щомісяця, історії лімітів і rollover поки немає.
+- Ліміт діє щомісяця; з фази 4 ліміти зберігаються по місяцях з історією (див. нижче). Rollover немає.
 
 ### Системні категорії
 
 Перейменовувати й архівувати системні категорії може лише owner (RLS-політика фази 1). Власні категорії можуть змінювати всі учасники. Обидва сценарії перевіряє тест `08_budgets`.
 
 Тести: `06_fx_nbu` (імпорт, вихідні → курс п'ятниці, крос-курси, оцінка рахунків, ручний fallback, розклад cron), `07_transfers`, `08_budgets`.
+
+## Фаза 4: ліміти бюджетів по місяцях, Telegram-бот
+
+Міграції `20261124170000_phase4_budget_months.sql` і `20261124170100_phase4_bot.sql`.
+
+### Ліміти бюджетів по місяцях
+
+- `budget_limits(household_id, budget_id, month, amount_minor > 0, created_by)`, `unique (budget_id, month)`. `month` — перший день **бюджетного місяця-мітки** (`YYYY-MM-01`; місяць 25.10–24.11 позначається `2026-11-01`). Змінювати `month` і `budget_id` не можна (`42501`), архівний бюджет нових лімітів не приймає (`23514`). Аудит — як для інших таблиць.
+- Ефективний ліміт місяця — рядок з найпізнішим `month ≤` мітки місяця. Місяць без власного рядка успадковує попередній; ліміт, заданий на листопад, не змінює жовтень. Rollover немає.
+- Міграція: колонку `budgets.amount_minor` перенесено в `budget_limits` з `month` = місяць створення бюджету (у таймзоні й з днем початку місяця household), після чого колонку видалено. Тобто наявні бюджети діють так само, як і до міграції, починаючи з місяця створення.
+- `private.budget_month_of(date, start_day)` — мітка бюджетного місяця для дати.
+- `set_budget_limit(household, category | null, month, amount_minor, warn_pct?)` — security invoker: створює бюджет, якщо його немає (поріг 80 %), і вставляє або оновлює ліміт місяця. Не перший день місяця або сума ≤ 0 — `22023`.
+- `budget_status(household, from, to)` повертає ще й `limit_month` (з якого місяця діє ліміт). Бюджети без ліміту на цей місяць (створені пізніше) не показуються.
+- RLS: усі учасники читають і змінюють бюджети й ліміти свого household; чужі — ні.
+
+### Telegram-бот
+
+- **Привʼязка:** web викликає `create_telegram_link_token` (фаза 1; токен 48 hex, TTL 10 хв, одноразовий) і показує `https://t.me/<bot>?start=<token>`. Бот (service_role) викликає `consume_telegram_link_token`. Відвʼязка — `telegram_links.status = 'revoked'` з web.
+- **Сесія бота:** бот підписує короткий HS256 JWT (`sub` = користувач, `role = authenticated`, `crab_channel = telegram`, 5 хв) секретом `SUPABASE_JWT_SECRET`. Усі дані бот читає й пише під RLS цього користувача, через ті самі сервіси ядра, що й web. service_role потрібен лише для `consume_telegram_link_token`, `bot_resolve_telegram_user`, `bot_claim_update`, `bot_release_update`.
+- **Канал аудиту:** `private.request_channel()` бере `app.channel` або claim `crab_channel` з JWT, тож записи бота мають `audit_log.channel = 'telegram'`. Транзакції й перекази з бота мають `source = 'telegram_text'`, `raw_input` = текст повідомлення, `idempotency_key = 'tg:draft:<id>'`.
+- **Ідемпотентність webhook:** `private.telegram_updates(update_id)`. `bot_claim_update` повертає `false` для повторної доставки; якщо обробка впала, `bot_release_update` звільняє апдейт. pg_cron `purge-telegram-updates` щодня видаляє записи, старші за 7 днів.
+- **Чернетки:** `bot_drafts(id bigint, household_id, user_id, chat_id, message_id, kind transaction|transfer, payload jsonb, status pending|saved|cancelled, awaiting, result_id, expires_at = +1 день)`. Бот працює без памʼяті між запитами, тож стан картки-попереднього перегляду зберігається тут. RLS: лише власні рядки.
+- **Рахунок бота за замовчуванням:** `profiles.default_account_id` (FK на рахунок того ж household, `on delete set null`). RPC: `my_member_settings(household)` і `set_default_account(household, account | null)`.
+- **`undo_last_entry(household)`** — моя остання дія з транзакцією або переказом у межах вікна undo (15 хв). Повертає `(entity_type, entity_id)`. Повторний виклик скасовує саме скасування.
+
+Тести: `08_budgets` (історія лімітів, успадкування, керування учасником), `09_bot` (резолв, дедуплікація, purge, відвʼязка, рахунок за замовчуванням, чернетки, undo переказу й транзакції, канал аудиту, cron).
