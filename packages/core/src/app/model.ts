@@ -76,6 +76,8 @@ export interface Transaction {
   readonly isShared: boolean;
   readonly userId: string;
   readonly source: TransactionSource;
+  /** Чек, з якого створено транзакцію (фаза 6), або null. */
+  readonly receiptId: string | null;
   readonly deletedAt: string | null;
 }
 
@@ -187,7 +189,72 @@ export interface TelegramLink {
   readonly linkedAt: string;
 }
 
-/** Що скасував /undo: транзакцію чи переказ. */
+/** Що скасував /undo: транзакцію, переказ або весь чек (фаза 6). */
 export type UndoneEntry =
   | { readonly kind: 'transaction'; readonly transaction: Transaction }
-  | { readonly kind: 'transfer'; readonly transfer: Transfer };
+  | { readonly kind: 'transfer'; readonly transfer: Transfer }
+  | {
+      readonly kind: 'receipt';
+      readonly receipt: Receipt;
+      /** Транзакції чека після /undo (deletedAt ≠ null — скасовано, null — відновлено). */
+      readonly transactions: readonly Transaction[];
+    };
+
+// ---------- Чеки (фаза 6) ----------
+
+export type ReceiptStatus = 'processing' | 'parsed' | 'failed' | 'saved' | 'discarded';
+/** Поля чека, що «потребують уточнення». */
+export type ReceiptReviewField = 'merchant' | 'date' | 'total' | 'items';
+export type ReceiptItemCategorySource = 'rule' | 'ai' | 'keywords' | 'user';
+
+export interface ReceiptItem {
+  readonly id: string;
+  readonly position: number;
+  readonly name: string;
+  readonly quantity: string | null;
+  /** Сума рядка; знижка — відʼємна. */
+  readonly amount: Money;
+  readonly categoryId: string | null;
+  readonly categorySource: ReceiptItemCategorySource | null;
+  readonly needsReview: boolean;
+}
+
+export interface Receipt {
+  readonly id: string;
+  readonly householdId: string;
+  readonly userId: string;
+  readonly isShared: boolean;
+  readonly status: ReceiptStatus;
+  /** Шлях у приватному бакеті Storage `receipts`. */
+  readonly storagePath: string | null;
+  readonly imageHash: string;
+  readonly source: 'telegram' | 'web';
+  readonly merchant: string | null;
+  readonly total: Money | null;
+  readonly purchasedOn: LocalDate | null;
+  readonly fiscalNumber: string | null;
+  readonly confidence: number | null;
+  readonly review: readonly ReceiptReviewField[];
+  readonly accountId: string | null;
+  readonly createdAt: string;
+  readonly savedAt: string | null;
+  readonly items: readonly ReceiptItem[];
+}
+
+/** Схожий збережений чек (попередження про дубль, рішення фази 6: не блокує). */
+export interface SimilarReceipt {
+  readonly id: string;
+  readonly merchant: string | null;
+  readonly total: Money | null;
+  readonly purchasedOn: LocalDate | null;
+  readonly savedAt: string | null;
+  /** image — той самий файл; details — той самий merchant + сума + дата. */
+  readonly match: 'image' | 'details';
+}
+
+/** Витрати household на AI за сьогодні і денний ліміт (USD). */
+export interface AiUsageToday {
+  readonly spentUsd: number;
+  readonly limitUsd: number;
+  readonly localDate: LocalDate;
+}

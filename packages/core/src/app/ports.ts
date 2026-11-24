@@ -8,6 +8,11 @@ import type {
   CategoryRule,
   TelegramLink,
   FxRateSource,
+  AiUsageToday,
+  Receipt,
+  ReceiptItemCategorySource,
+  ReceiptReviewField,
+  SimilarReceipt,
   Transfer,
   AccountType,
   Category,
@@ -91,7 +96,30 @@ export interface FinanceRepository {
   /** /undo бота: моя остання дія з транзакцією або переказом (вікно 15 хв). */
   undoLastEntry(
     householdId: string,
-  ): Promise<{ entityType: 'transaction' | 'transfer'; entityId: string }>;
+  ): Promise<{ entityType: 'transaction' | 'transfer' | 'receipt'; entityId: string }>;
+
+  // receipts (фаза 6)
+  /** Новий чек (processing) зі шляхом для фото `<household>/<receipt>.<ext>`. */
+  createReceipt(input: NewReceiptRecord): Promise<Receipt>;
+  /** Завантажити фото у приватний бакет (шлях — з createReceipt). */
+  uploadReceiptImage(path: string, data: Uint8Array, mimeType: string): Promise<void>;
+  /** Тимчасове посилання на фото (секунди). */
+  receiptImageUrl(path: string, expiresInSec: number): Promise<string>;
+  removeReceiptImage(path: string): Promise<void>;
+  /** Результат розпізнавання (позиції замінюються). */
+  setReceiptParse(receiptId: string, parse: ReceiptParseRecord): Promise<Receipt>;
+  getReceipt(id: string): Promise<Receipt | null>;
+  listReceipts(householdId: string, limit: number): Promise<Receipt[]>;
+  findSimilarReceipts(receiptId: string): Promise<SimilarReceipt[]>;
+  /** Зберегти чек: транзакція на кожну категорію позицій. Повертає створені транзакції. */
+  confirmReceipt(input: ConfirmReceiptRecord): Promise<Transaction[]>;
+  /** Скасувати чек (збережений — разом із транзакціями). Повертає шлях фото. */
+  discardReceipt(id: string): Promise<string | null>;
+  transactionsOfReceipt(receiptId: string): Promise<Transaction[]>;
+
+  // AI (фаза 6): денний ліміт витрат household
+  aiUsageToday(householdId: string): Promise<AiUsageToday>;
+  setAiDailyLimit(householdId: string, limitUsd: number): Promise<void>;
 
   // budgets
   listBudgets(householdId: string): Promise<Budget[]>;
@@ -264,4 +292,45 @@ export interface PeriodTotalsFilter {
   to: LocalDate;
   accountId?: string;
   isShared?: boolean;
+}
+
+export interface NewReceiptRecord {
+  householdId: string;
+  imageHash: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  isShared: boolean;
+  source: 'telegram' | 'web';
+}
+
+export interface ReceiptItemRecord {
+  name: string;
+  quantity: string | null;
+  amountMinor: bigint;
+  categoryId: string | null;
+  categorySource: ReceiptItemCategorySource | null;
+  needsReview: boolean;
+}
+
+export interface ReceiptParseRecord {
+  status: 'parsed' | 'failed';
+  merchant: string | null;
+  totalMinor: bigint | null;
+  currency: CurrencyCode | null;
+  purchasedOn: LocalDate | null;
+  fiscalNumber: string | null;
+  confidence: number | null;
+  review: readonly ReceiptReviewField[];
+  /** Сирий результат моделі для відладки (без фото). */
+  ocrPayload: unknown;
+  items: readonly ReceiptItemRecord[];
+}
+
+export interface ConfirmReceiptRecord {
+  receiptId: string;
+  accountId: string;
+  /** Категорії позицій після правок користувача. */
+  items: readonly { id: string; categoryId: string | null }[];
+  totalMinor: bigint | null;
+  purchasedOn: LocalDate | null;
+  merchant: string | null;
 }
