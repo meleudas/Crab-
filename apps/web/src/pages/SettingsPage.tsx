@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type SyntheticEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { AiLimitSettings } from '../components/AiLimitSettings';
 import { ErrorBanner, Field } from '../components/Field';
 import { TelegramSettings } from '../components/TelegramSettings';
 import { useToast } from '../components/Toast';
@@ -190,6 +191,7 @@ export function SettingsPage() {
           )}
         </section>
         <TelegramSettings botUsername={import.meta.env.VITE_TELEGRAM_BOT_USERNAME} />
+        <AiLimitSettings />
       </div>
     </div>
   );
