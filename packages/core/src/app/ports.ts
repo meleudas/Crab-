@@ -4,6 +4,8 @@ import type {
   Account,
   Budget,
   BudgetStatusRow,
+  MemberSettings,
+  TelegramLink,
   FxRateSource,
   Transfer,
   AccountType,
@@ -33,6 +35,15 @@ export interface FinanceRepository {
   createInvite(householdId: string): Promise<{ token: string; expiresAt: string }>;
   acceptInvite(token: string, displayName: string): Promise<string>;
   listMembers(householdId: string): Promise<Member[]>;
+  /** Мої роль, ім'я і рахунок бота в household. */
+  memberSettings(householdId: string): Promise<MemberSettings>;
+  setDefaultAccount(householdId: string, accountId: string | null): Promise<void>;
+
+  // telegram (прив'язка робиться з web, використовує бот)
+  createTelegramLinkToken(householdId: string): Promise<{ token: string; expiresAt: string }>;
+  /** Моя активна прив'язка Telegram або null. */
+  getTelegramLink(): Promise<TelegramLink | null>;
+  revokeTelegramLink(id: string): Promise<void>;
 
   // accounts
   listAccounts(householdId: string): Promise<Account[]>;
@@ -63,11 +74,18 @@ export interface FinanceRepository {
   updateTransfer(id: string, patch: TransferPatchRecord): Promise<Transfer>;
   deleteTransfer(id: string): Promise<Transfer>;
   undoTransfer(id: string): Promise<Transfer>;
+  /** /undo бота: моя остання дія з транзакцією або переказом (вікно 15 хв). */
+  undoLastEntry(
+    householdId: string,
+  ): Promise<{ entityType: 'transaction' | 'transfer'; entityId: string }>;
 
   // budgets
   listBudgets(householdId: string): Promise<Budget[]>;
-  createBudget(input: NewBudgetRecord): Promise<Budget>;
-  updateBudget(id: string, patch: BudgetPatchRecord): Promise<Budget>;
+  /** Задати ліміт місяця (створює бюджет, якщо активного ще немає). */
+  setBudgetLimit(input: BudgetLimitRecord): Promise<{ budgetId: string; warnPct: number }>;
+  /** Ліміти всіх активних бюджетів household (історія по місяцях). */
+  listBudgetLimits(householdId: string): Promise<BudgetLimitRow[]>;
+  archiveBudget(id: string): Promise<void>;
   budgetStatus(filter: PeriodTotalsFilter): Promise<BudgetStatusRow[]>;
 }
 
@@ -117,17 +135,20 @@ export interface TransferPatchRecord {
   note?: string | null;
 }
 
-export interface NewBudgetRecord {
+export interface BudgetLimitRecord {
   householdId: string;
   categoryId: string | null;
+  /** Перший день місяця-мітки. */
+  month: LocalDate;
   amountMinor: bigint;
-  warnPct: number;
+  /** null — не змінювати (для нового бюджету — 80). */
+  warnPct: number | null;
 }
 
-export interface BudgetPatchRecord {
-  amountMinor?: bigint;
-  warnPct?: number;
-  archived?: boolean;
+export interface BudgetLimitRow {
+  budgetId: string;
+  month: LocalDate;
+  amountMinor: bigint;
 }
 
 export interface NewHouseholdRecord {

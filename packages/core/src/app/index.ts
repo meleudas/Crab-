@@ -7,6 +7,7 @@ import type { FinanceRepository } from './ports.js';
 import { createTransactionService } from './transactions.js';
 import { createTransferService } from './transfers.js';
 import { createBudgetService } from './budgets.js';
+import { createTelegramService } from './telegram.js';
 
 export * from './errors.js';
 export * from './model.js';
@@ -22,12 +23,14 @@ export type { AccountService, NetWorth } from './accounts.js';
 export type { TransferInput, TransferService, TransferUpdate } from './transfers.js';
 export {
   DEFAULT_WARN_PCT,
+  monthStartOf,
   type BudgetLine,
   type BudgetOverview,
   type BudgetService,
 } from './budgets.js';
 export type { PeriodQuery } from './shared.js';
 export type { HouseholdService } from './households.js';
+export type { TelegramService } from './telegram.js';
 export type {
   TransactionInput,
   TransactionListQuery,
@@ -40,6 +43,7 @@ export {
   createCategoryService,
   createHouseholdService,
   createTransactionService,
+  createTelegramService,
   createTransferService,
 };
 
@@ -52,6 +56,7 @@ export function createFinanceServices(repo: FinanceRepository, clock: () => Inst
     transactions: createTransactionService(repo, clock),
     transfers: createTransferService(repo, clock),
     budgets: createBudgetService(repo, clock),
+    telegram: createTelegramService(repo),
   };
 }
 

@@ -1,4 +1,4 @@
-import type { CurrencyCode } from '@crab/core';
+import type { CurrencyCode } from './currency.js';
 
 /**
  * Курс у формі й списку показуємо «по-людськи»: скільки базової валюти за 1 одиницю іноземної

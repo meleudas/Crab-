@@ -73,6 +73,17 @@ export function createHouseholdService(repo: FinanceRepository) {
     restore: (householdId: string) => repo.restoreHousehold(householdId),
     invite: (householdId: string) => repo.createInvite(householdId),
     members: (householdId: string) => repo.listMembers(householdId),
+    /** Мої налаштування в household: роль, ім'я, рахунок бота за замовчуванням. */
+    settings: (householdId: string) => repo.memberSettings(householdId),
+
+    /** Рахунок, який бот бере, якщо в повідомленні рахунок не вказано (null — скинути). */
+    async setDefaultAccount(householdId: string, accountId: string | null): Promise<void> {
+      if (accountId !== null) {
+        const account = (await repo.listAccounts(householdId)).find((a) => a.id === accountId);
+        if (!account || account.archived) throw new ValidationError('accountId', 'not_found');
+      }
+      await repo.setDefaultAccount(householdId, accountId);
+    },
 
     async acceptInvite(token: string, displayName: string): Promise<string> {
       const t = token.trim();

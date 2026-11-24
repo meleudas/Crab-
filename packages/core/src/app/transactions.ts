@@ -11,6 +11,7 @@ import type {
   Transaction,
   TransactionSource,
   TransactionType,
+  UndoneEntry,
 } from './model.js';
 import type { FinanceRepository, TransactionFilter, TransactionPatchRecord } from './ports.js';
 import {
@@ -176,6 +177,19 @@ export function createTransactionService(repo: FinanceRepository, clock: () => I
     remove: (transactionId: string) => repo.deleteTransaction(transactionId),
     undo: (transactionId: string) => repo.undoTransaction(transactionId),
     undoLast: (householdId: string) => repo.undoLastAction(householdId),
+
+    /** /undo бота: моя остання дія з транзакцією або переказом (рішення фази 4). */
+    async undoLastEntry(householdId: string): Promise<UndoneEntry> {
+      const { entityType, entityId } = await repo.undoLastEntry(householdId);
+      if (entityType === 'transfer') {
+        const transfer = await repo.getTransfer(entityId);
+        if (!transfer) throw new NotFoundError('Transfer not found');
+        return { kind: 'transfer', transfer };
+      }
+      const transaction = await repo.getTransaction(entityId);
+      if (!transaction) throw new NotFoundError('Transaction not found');
+      return { kind: 'transaction', transaction };
+    },
 
     async list(query: TransactionListQuery): Promise<{
       from: LocalDate;

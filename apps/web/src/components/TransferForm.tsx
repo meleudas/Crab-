@@ -9,7 +9,7 @@ import {
 import { type SyntheticEvent, useState } from 'react';
 import { errorMessage, useI18n } from '../i18n';
 import { moneyInputValue } from '../lib/format';
-import { invertRate, rateUnit } from '../lib/rate';
+import { invertRate, rateUnit } from '@crab/core';
 import { useServices } from '../lib/services';
 import { ErrorBanner, Field } from './Field';
 

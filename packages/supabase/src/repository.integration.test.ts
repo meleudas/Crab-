@@ -231,7 +231,7 @@ describe.skipIf(!enabled)('Supabase FinanceRepository (інтеграція)', (
     expect(worth.total).toEqual(money(sum, 'UAH'));
   });
 
-  it('бюджети: власник задає ліміт, статус рахує БД; member не може змінювати', async () => {
+  it('бюджети: керують усі учасники, ліміт по місяцях з історією', async () => {
     const food = (await owner.categories.tree(hid, 'expense'))[0];
     if (!food) throw new Error('no categories');
     const total = await owner.budgets.set({ householdId: hid, categoryId: null, amount: '100' });
@@ -241,11 +241,62 @@ describe.skipIf(!enabled)('Supabase FinanceRepository (інтеграція)', (
     const line = o.categories.find((l) => l.budget.categoryId === food.id);
     expect(line?.spent.amount).toBe(7000n);
     expect(line?.status).toBe('ok');
-    expect((await member.budgets.overview({ householdId: hid })).categories).toHaveLength(1);
+    expect(line?.inherited).toBe(false);
+    const month = o.month?.key ?? '';
+    // member теж керує бюджетами (рішення 24.11.2026)
+    const changed = await member.budgets.set({
+      householdId: hid,
+      categoryId: food.id,
+      amount: '1200',
+      warnPct: 90,
+    });
+    expect(changed.warnPct).toBe(90);
+    // ліміт на наступний рік; поточний місяць лишається з власним лімітом
+    const next = `${String(Number(month.slice(0, 4)) + 1)}-01`;
+    await member.budgets.set({
+      householdId: hid,
+      categoryId: food.id,
+      amount: '1500',
+      monthKey: next,
+    });
+    const history = await owner.budgets.history(hid, changed.id);
+    expect(history.map((l) => l.limit.amount)).toEqual([150000n, 120000n]);
+    const later = `${String(Number(month.slice(0, 4)) + 2)}-03`;
+    const inherited = (await owner.budgets.overview({ householdId: hid, monthKey: later }))
+      .categories[0];
+    expect([inherited?.limit.amount, inherited?.inherited]).toEqual([150000n, true]);
     await expect(
-      member.budgets.set({ householdId: hid, categoryId: null, amount: '1' }),
-    ).rejects.toBeInstanceOf(NotFoundError);
-    await owner.budgets.remove(hid, total.id);
+      stranger.budgets.set({ householdId: hid, categoryId: null, amount: '1' }),
+    ).rejects.toThrow();
+    await member.budgets.remove(hid, total.id);
     expect((await owner.budgets.list(hid)).map((b) => b.categoryId)).toEqual([food.id]);
+  });
+
+  it('налаштування бота: рахунок за замовчуванням, Telegram-посилання, /undo для переказу', async () => {
+    const accounts = await owner.accounts.list(hid);
+    const main = accounts.find((a) => a.name === 'Картка');
+    const savings = accounts.find((a) => a.name === 'Подушка');
+    if (!main || !savings) throw new Error('no accounts');
+    await owner.households.setDefaultAccount(hid, main.id);
+    expect((await owner.households.settings(hid)).defaultAccountId).toBe(main.id);
+    await expect(owner.households.setDefaultAccount(hid, randomUUID())).rejects.toThrow();
+    await owner.households.setDefaultAccount(hid, null);
+    expect((await owner.households.settings(hid)).defaultAccountId).toBeNull();
+
+    const link = await owner.telegram.createLink(hid, 'crab_test_bot');
+    expect(link.token).toMatch(/^[0-9a-f]{48}$/);
+    expect(link.url).toContain('https://t.me/crab_test_bot?start=');
+    expect(await owner.telegram.current()).toBeNull();
+
+    const tr = await owner.transfers.create({
+      householdId: hid,
+      fromAccountId: main.id,
+      toAccountId: savings.id,
+      amount: '5',
+    });
+    const undone = await owner.transactions.undoLastEntry(hid);
+    expect(undone.kind).toBe('transfer');
+    expect(undone.kind === 'transfer' && undone.transfer.id).toBe(tr.id);
+    expect(undone.kind === 'transfer' && undone.transfer.deletedAt).not.toBeNull();
   });
 });

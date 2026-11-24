@@ -2,6 +2,8 @@ import { convert, createFxRateSnapshot } from '../money/fx.js';
 import { money } from '../money/money.js';
 import type { CurrencyCode } from '../money/currency.js';
 import { householdSettings } from '../household.js';
+import { addDays } from '../time/local-date.js';
+import { householdMonthOf } from '../time/period.js';
 import { ConflictError, FxRateMissingError, NotFoundError } from './errors.js';
 import type { LocalDate } from '../time/local-date.js';
 import type {
@@ -40,6 +42,8 @@ export function createMemoryRepository(
   transactions: Transaction[];
   transfers: Transfer[];
   budgets: Budget[];
+  budgetLimits: { budgetId: string; month: LocalDate; amountMinor: bigint }[];
+  linkTelegram(token: string, username: string | null): void;
 } {
   const userId = seed.userId ?? 'user-1';
   const households: Household[] = [];
@@ -50,6 +54,17 @@ export function createMemoryRepository(
   const transferHistory = new Map<string, Transfer[]>();
   const budgets: Budget[] = [];
   const archivedBudgets = new Set<string>();
+  const budgetLimits: { budgetId: string; month: LocalDate; amountMinor: bigint }[] = [];
+  // журнал моїх дій для /undo (аналог audit_log)
+  const actions: {
+    entityType: 'transaction' | 'transfer';
+    entityId: string;
+    /** Дія-undo: стан до неї (щоб повторний /undo повернув). */
+    undoOf?: { kind: 'transaction'; state: Transaction } | { kind: 'transfer'; state: Transfer };
+  }[] = [];
+  const defaultAccounts = new Map<string, string | null>();
+  const telegramTokens = new Map<string, { householdId: string; expiresAt: string }>();
+  let telegramLink: { id: string; username: string | null; linkedAt: string } | null = null;
   const history = new Map<string, Transaction[]>(); // стан ДО кожної дії (для undo)
   const members = new Map<string, Member[]>();
   let seq = 0;
@@ -77,6 +92,7 @@ export function createMemoryRepository(
     list.push(tx);
     history.set(tx.id, list);
     transactions[transactions.indexOf(tx)] = next;
+    actions.push({ entityType: 'transaction', entityId: tx.id });
     return next;
   }
 
@@ -139,6 +155,39 @@ export function createMemoryRepository(
       Promise.resolve({ token: 'a'.repeat(48), expiresAt: new Date().toISOString() }),
     acceptInvite: () => Promise.reject(new NotFoundError('Invite is invalid or expired')),
     listMembers: (hid) => Promise.resolve(members.get(hid) ?? []),
+    memberSettings(hid) {
+      const h = household(hid);
+      const me = (members.get(hid) ?? []).find((m) => m.userId === userId);
+      return Promise.resolve({
+        role: h.role,
+        displayName: me?.displayName ?? '',
+        defaultAccountId: defaultAccounts.get(hid) ?? null,
+      });
+    },
+    setDefaultAccount(hid, accountId) {
+      household(hid);
+      if (
+        accountId !== null &&
+        !accounts.some((a) => a.id === accountId && a.householdId === hid)
+      ) {
+        throw new NotFoundError('Account not found');
+      }
+      defaultAccounts.set(hid, accountId);
+      return Promise.resolve();
+    },
+    createTelegramLinkToken(hid) {
+      household(hid);
+      const token = `${'ab'.repeat(20)}${String(++seq).padStart(8, '0')}`;
+      const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      telegramTokens.set(token, { householdId: hid, expiresAt });
+      return Promise.resolve({ token, expiresAt });
+    },
+    getTelegramLink: () => Promise.resolve(telegramLink),
+    revokeTelegramLink(linkId) {
+      if (telegramLink?.id !== linkId) throw new NotFoundError('Link not found');
+      telegramLink = null;
+      return Promise.resolve();
+    },
 
     listAccounts: (hid) => Promise.resolve(accounts.filter((a) => a.householdId === hid)),
     accountValuations(hid) {
@@ -296,6 +345,7 @@ export function createMemoryRepository(
       transactions.push(t);
       if (input.idempotencyKey) dupKeys.set(t.id, input.idempotencyKey);
       history.set(t.id, []);
+      actions.push({ entityType: 'transaction', entityId: t.id });
       return Promise.resolve(t);
     },
     updateTransaction(tid, patch: TransactionPatchRecord) {
@@ -355,6 +405,29 @@ export function createMemoryRepository(
       if (!last) throw new NotFoundError('Nothing to undo');
       return repo.undoTransaction(last.id);
     },
+    // Як у БД: /undo скасовує мою останню дію; сам undo — теж дія, тож повторний /undo її повертає.
+    async undoLastEntry(hid) {
+      household(hid);
+      const last = actions.at(-1);
+      if (!last) throw new NotFoundError('Nothing to undo');
+      const { entityType, entityId } = last;
+      if (entityType === 'transaction') {
+        const i = transactions.findIndex((t) => t.id === entityId);
+        const before = transactions[i];
+        if (!before) throw new NotFoundError('Nothing to undo');
+        if (last.undoOf?.kind === 'transaction') transactions[i] = last.undoOf.state;
+        else await repo.undoTransaction(entityId);
+        actions.push({ entityType, entityId, undoOf: { kind: 'transaction', state: before } });
+      } else {
+        const i = transfers.findIndex((t) => t.id === entityId);
+        const before = transfers[i];
+        if (!before) throw new NotFoundError('Nothing to undo');
+        if (last.undoOf?.kind === 'transfer') transfers[i] = last.undoOf.state;
+        else await repo.undoTransfer(entityId);
+        actions.push({ entityType, entityId, undoOf: { kind: 'transfer', state: before } });
+      }
+      return { entityType, entityId };
+    },
     getTransfer: (tid) => Promise.resolve(transfers.find((t) => t.id === tid) ?? null),
     listTransfers(filter) {
       return Promise.resolve(
@@ -407,6 +480,7 @@ export function createMemoryRepository(
       transfers.push(t);
       if (input.idempotencyKey) dupKeys.set(t.id, input.idempotencyKey);
       transferHistory.set(t.id, []);
+      actions.push({ entityType: 'transfer', entityId: t.id });
       return Promise.resolve(t);
     },
     updateTransfer(tid, patch: TransferPatchRecord) {
@@ -454,47 +528,56 @@ export function createMemoryRepository(
 
     listBudgets: (hid) =>
       Promise.resolve(budgets.filter((b) => b.householdId === hid && !archivedBudgets.has(b.id))),
-    createBudget(input) {
-      if (
-        budgets.some(
-          (b) =>
-            b.householdId === input.householdId &&
-            b.categoryId === input.categoryId &&
-            !archivedBudgets.has(b.id),
-        )
-      ) {
-        throw new ConflictError('Budget already exists');
+    setBudgetLimit(input) {
+      const h = household(input.householdId);
+      let b = budgets.find(
+        (x) =>
+          x.householdId === h.id && x.categoryId === input.categoryId && !archivedBudgets.has(x.id),
+      );
+      if (!b) {
+        b = {
+          id: id('bud'),
+          householdId: h.id,
+          categoryId: input.categoryId,
+          warnPct: input.warnPct ?? 80,
+        };
+        budgets.push(b);
+      } else if (input.warnPct !== null) {
+        const next: Budget = { ...b, warnPct: input.warnPct };
+        budgets[budgets.indexOf(b)] = next;
+        b = next;
       }
-      const b: Budget = {
-        id: id('bud'),
-        householdId: input.householdId,
-        categoryId: input.categoryId,
-        limit: money(input.amountMinor, household(input.householdId).settings.baseCurrency),
-        warnPct: input.warnPct,
-      };
-      budgets.push(b);
-      return Promise.resolve(b);
+      const budgetId = b.id;
+      const existing = budgetLimits.find((l) => l.budgetId === budgetId && l.month === input.month);
+      if (existing) existing.amountMinor = input.amountMinor;
+      else budgetLimits.push({ budgetId, month: input.month, amountMinor: input.amountMinor });
+      return Promise.resolve({ budgetId, warnPct: b.warnPct });
     },
-    updateBudget(bid, patch) {
-      const b = budgets.find((x) => x.id === bid);
-      if (!b) throw new NotFoundError('Budget not found');
-      if (patch.archived) archivedBudgets.add(bid);
-      const next: Budget = {
-        ...b,
-        ...(patch.amountMinor !== undefined
-          ? { limit: money(patch.amountMinor, b.limit.currency) }
-          : {}),
-        ...(patch.warnPct !== undefined ? { warnPct: patch.warnPct } : {}),
-      };
-      budgets[budgets.indexOf(b)] = next;
-      return Promise.resolve(next);
+    listBudgetLimits(hid) {
+      const ids = new Set(
+        budgets.filter((b) => b.householdId === hid && !archivedBudgets.has(b.id)).map((b) => b.id),
+      );
+      return Promise.resolve(
+        budgetLimits.filter((l) => ids.has(l.budgetId)).map((l) => ({ ...l })),
+      );
+    },
+    archiveBudget(bid) {
+      if (!budgets.some((x) => x.id === bid)) throw new NotFoundError('Budget not found');
+      archivedBudgets.add(bid);
+      return Promise.resolve();
     },
     budgetStatus(filter) {
       const parentOf = new Map(categories.map((c) => [c.id, c.parentId]));
+      const h = household(filter.householdId);
+      const label = `${householdMonthOf(addDays(filter.to, -1), h.settings.monthStartDay).key}-01`;
       return Promise.resolve(
         budgets
           .filter((b) => b.householdId === filter.householdId && !archivedBudgets.has(b.id))
-          .map((b) => {
+          .flatMap((b) => {
+            const lim = budgetLimits
+              .filter((l) => l.budgetId === b.id && l.month <= label)
+              .sort((x, y) => (x.month < y.month ? 1 : -1))[0];
+            if (!lim) return [];
             const spent = transactions
               .filter(
                 (t) =>
@@ -508,7 +591,7 @@ export function createMemoryRepository(
                     (t.categoryId !== null && parentOf.get(t.categoryId) === b.categoryId)),
               )
               .reduce((acc, t) => acc + t.baseAmount.amount, 0n);
-            const limit = b.limit.amount;
+            const limit = lim.amountMinor;
             const status: BudgetState =
               spent > limit
                 ? 'exceeded'
@@ -519,6 +602,7 @@ export function createMemoryRepository(
               budgetId: b.id,
               categoryId: b.categoryId,
               limitMinor: limit,
+              limitMonth: lim.month,
               warnPct: b.warnPct,
               spentMinor: spent,
               remainingMinor: limit - spent,
@@ -580,6 +664,7 @@ export function createMemoryRepository(
     list.push(t);
     transferHistory.set(t.id, list);
     transfers[transfers.indexOf(t)] = next;
+    actions.push({ entityType: 'transfer', entityId: t.id });
     return next;
   }
 
@@ -590,5 +675,11 @@ export function createMemoryRepository(
     transactions,
     transfers,
     budgets,
+    budgetLimits,
+    /** Тестовий хелпер: імітує споживання токена ботом. */
+    linkTelegram(token: string, username: string | null) {
+      if (!telegramTokens.delete(token)) throw new NotFoundError('Link token is invalid');
+      telegramLink = { id: id('tg'), username, linkedAt: new Date().toISOString() };
+    },
   });
 }

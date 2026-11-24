@@ -55,6 +55,9 @@ export function mapPostgrestError(error: PostgrestError): DomainError {
   }
 }
 
+/** SQL NULL для аргументу RPC: генератор типів не знає, що аргумент може бути null. */
+const SQL_NULL = null as unknown as string;
+
 function unwrap<T>(result: { data: T; error: PostgrestError | null }): NonNullable<T> {
   if (result.error) throw mapPostgrestError(result.error);
   if (result.data === null || result.data === undefined) throw new NotFoundError();
@@ -163,12 +166,11 @@ function toTransfer(row: TransferRow, from: CurrencyCode, to: CurrencyCode): Tra
   };
 }
 
-function toBudget(row: Tables<'budgets'>, base: CurrencyCode): Budget {
+function toBudget(row: Tables<'budgets'>): Budget {
   return {
     id: row.id,
     householdId: row.household_id,
     categoryId: row.category_id,
-    limit: money(fromDbMinor(row.amount_minor), base),
     warnPct: row.warn_pct,
   };
 }
@@ -299,6 +301,57 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
           .order('created_at'),
       );
       return rows.map((r) => ({ userId: r.user_id, displayName: r.display_name, role: r.role }));
+    },
+    async memberSettings(householdId) {
+      const rows = unwrap(await client.rpc('my_member_settings', { p_household_id: householdId }));
+      const row = rows[0];
+      if (!row) throw new ForbiddenError('Not a member of this household');
+      return {
+        role: row.role,
+        displayName: row.display_name,
+        // генератор типів вважає колонки RETURNS TABLE не-null; насправді може бути null
+        defaultAccountId: row.default_account_id,
+      };
+    },
+    async setDefaultAccount(householdId, accountId) {
+      check(
+        await client.rpc('set_default_account', {
+          p_household_id: householdId,
+          p_account_id: accountId ?? SQL_NULL,
+        }),
+      );
+    },
+    async createTelegramLinkToken(householdId) {
+      const rows = unwrap(
+        await client.rpc('create_telegram_link_token', { p_household_id: householdId }),
+      );
+      const row = rows[0];
+      if (!row) throw new NotFoundError();
+      return { token: row.token, expiresAt: row.expires_at };
+    },
+    async getTelegramLink() {
+      const result = await client
+        .from('telegram_links')
+        .select('id, telegram_username, verified_at')
+        .eq('status', 'active')
+        .maybeSingle();
+      if (result.error) throw mapPostgrestError(result.error);
+      if (!result.data) return null;
+      return {
+        id: result.data.id,
+        username: result.data.telegram_username,
+        linkedAt: result.data.verified_at,
+      };
+    },
+    async revokeTelegramLink(id) {
+      unwrap(
+        await client
+          .from('telegram_links')
+          .update({ status: 'revoked', revoked_at: new Date().toISOString() })
+          .eq('id', id)
+          .select('id')
+          .single(),
+      );
     },
 
     async listAccounts(householdId) {
@@ -490,6 +543,15 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
     async undoTransaction(id) {
       return tx(unwrap(await client.rpc('undo_transaction', { p_transaction_id: id }).single()));
     },
+    async undoLastEntry(householdId) {
+      const rows = unwrap(await client.rpc('undo_last_entry', { p_household_id: householdId }));
+      const row = rows[0];
+      if (!row) throw new NotFoundError('Nothing to undo');
+      return {
+        entityType: row.entity_type === 'transfers' ? 'transfer' : 'transaction',
+        entityId: row.entity_id,
+      };
+    },
     async undoLastAction(householdId) {
       return tx(
         unwrap(await client.rpc('undo_last_action', { p_household_id: householdId }).single()),
@@ -574,33 +636,46 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
           .is('deleted_at', null)
           .order('created_at'),
       );
-      const base = await baseOf(householdId);
-      return rows.map((r) => toBudget(r, base));
+      return rows.map(toBudget);
     },
-    async createBudget(input) {
-      const row = unwrap(
+    async setBudgetLimit(input) {
+      const rows = unwrap(
+        await client.rpc('set_budget_limit', {
+          p_household_id: input.householdId,
+          // null = загальний бюджет
+          p_category_id: input.categoryId ?? SQL_NULL,
+          p_month: input.month,
+          p_amount_minor: toDbMinor(input.amountMinor),
+          ...(input.warnPct !== null ? { p_warn_pct: input.warnPct } : {}),
+        }),
+      );
+      const row = rows[0];
+      if (!row) throw new NotFoundError('Budget not found');
+      return { budgetId: row.budget_id, warnPct: row.warn_pct };
+    },
+    async listBudgetLimits(householdId) {
+      const rows = unwrap(
+        await client
+          .from('budget_limits')
+          .select('budget_id, month, amount_minor')
+          .eq('household_id', householdId)
+          .order('month', { ascending: false }),
+      );
+      return rows.map((r) => ({
+        budgetId: r.budget_id,
+        month: r.month as LocalDate,
+        amountMinor: fromDbMinor(r.amount_minor),
+      }));
+    },
+    async archiveBudget(id) {
+      unwrap(
         await client
           .from('budgets')
-          .insert({
-            household_id: input.householdId,
-            category_id: input.categoryId,
-            amount_minor: toDbMinor(input.amountMinor),
-            warn_pct: input.warnPct,
-          })
-          .select('*')
+          .update({ deleted_at: new Date().toISOString() })
+          .eq('id', id)
+          .select('id')
           .single(),
       );
-      return toBudget(row, await baseOf(row.household_id));
-    },
-    async updateBudget(id, patch) {
-      const update: { amount_minor?: number; warn_pct?: number; deleted_at?: string } = {};
-      if (patch.amountMinor !== undefined) update.amount_minor = toDbMinor(patch.amountMinor);
-      if (patch.warnPct !== undefined) update.warn_pct = patch.warnPct;
-      if (patch.archived) update.deleted_at = new Date().toISOString();
-      const row = unwrap(
-        await client.from('budgets').update(update).eq('id', id).select('*').single(),
-      );
-      return toBudget(row, await baseOf(row.household_id));
     },
     async budgetStatus(filter) {
       const rows = unwrap(
@@ -614,6 +689,7 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
         budgetId: r.budget_id,
         categoryId: (r.category_id as string | null) ?? null,
         limitMinor: fromDbMinor(r.amount_minor),
+        limitMonth: r.limit_month as LocalDate,
         warnPct: r.warn_pct,
         spentMinor: fromDbMinor(r.spent_minor),
         remainingMinor: fromDbMinor(r.remaining_minor),

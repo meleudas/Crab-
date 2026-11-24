@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayRate, invertRate, rateUnit } from './rate';
+import { displayRate, invertRate, rateUnit } from './rate.js';
 
 describe('rate helpers', () => {
   it('одиниця — іноземна валюта', () => {

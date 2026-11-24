@@ -127,10 +127,19 @@ export interface Budget {
   readonly householdId: string;
   /** null — загальний бюджет на всі витрати. */
   readonly categoryId: string | null;
-  /** Ліміт на бюджетний місяць у базовій валюті household. */
-  readonly limit: Money;
   /** Поріг попередження, % (1–100). */
   readonly warnPct: number;
+}
+
+/**
+ * Ліміт бюджету на бюджетний місяць (фаза 4: історія по місяцях). Місяць без власного
+ * запису успадковує ліміт найближчого попереднього. `month` — перший день місяця-мітки.
+ */
+export interface BudgetLimit {
+  readonly budgetId: string;
+  readonly month: LocalDate;
+  /** У базовій валюті household. */
+  readonly limit: Money;
 }
 
 /** Рядок `budget_status`: витрачене рахує БД. */
@@ -138,6 +147,8 @@ export interface BudgetStatusRow {
   readonly budgetId: string;
   readonly categoryId: string | null;
   readonly limitMinor: bigint;
+  /** Місяць, з якого діє ліміт (може бути раніше за запитаний — успадкований). */
+  readonly limitMonth: LocalDate;
   readonly warnPct: number;
   readonly spentMinor: bigint;
   readonly remainingMinor: bigint;
@@ -145,3 +156,21 @@ export interface BudgetStatusRow {
   readonly usedPct: number;
   readonly status: BudgetState;
 }
+
+/** Мої налаштування в household (рахунок бота за замовчуванням — фаза 4). */
+export interface MemberSettings {
+  readonly role: HouseholdRole;
+  readonly displayName: string;
+  readonly defaultAccountId: string | null;
+}
+
+export interface TelegramLink {
+  readonly id: string;
+  readonly username: string | null;
+  readonly linkedAt: string;
+}
+
+/** Що скасував /undo: транзакцію чи переказ. */
+export type UndoneEntry =
+  | { readonly kind: 'transaction'; readonly transaction: Transaction }
+  | { readonly kind: 'transfer'; readonly transfer: Transfer };
