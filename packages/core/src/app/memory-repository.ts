@@ -6,6 +6,8 @@ import { addDays, today } from '../time/local-date.js';
 import { householdMonthOf } from '../time/period.js';
 import { ConflictError, FxRateMissingError, NotFoundError, ValidationError } from './errors.js';
 import { receiptGroups, receiptSumOk } from './receipts.js';
+import { createMemoryPlanning } from './memory-planning.js';
+import { type InstantInput, now } from '../time/instant.js';
 import type { LocalDate } from '../time/local-date.js';
 import type {
   Account,
@@ -18,6 +20,7 @@ import type {
   PeriodTotalRow,
   Receipt,
   ReceiptItem,
+  RecurringOccurrence,
   Transaction,
   Transfer,
 } from './model.js';
@@ -40,6 +43,10 @@ export function createMemoryRepository(
     fxRates?: Record<string, string>; // 'USD/UAH' → '41.2345'
     /** Аналог тригера transactions_budget_check: витрата створена/змінена/відновлена. */
     onExpenseChange?: (householdId: string, localDate: LocalDate) => void;
+    /** Аналог тригера transactions_price_check (фаза 7): нова транзакція. */
+    onTransactionCreated?: (t: Transaction) => void;
+    /** Годинник для «сьогодні» розкладу платежів (фаза 7). */
+    clock?: () => InstantInput;
   } = {},
 ): FinanceRepository & {
   households: Household[];
@@ -54,6 +61,10 @@ export function createMemoryRepository(
   /** Фото в «Storage»: шлях → байти. */
   receiptImages: Map<string, Uint8Array>;
   linkTelegram(token: string, username: string | null): void;
+  /** Фаза 7: внутрішній стан планування (цілі, платежі, випадки). */
+  planning: ReturnType<typeof createMemoryPlanning>;
+  /** Аналог cron private.schedule_recurring: випадки, про які треба нагадати. */
+  scheduleRecurring(): RecurringOccurrence[];
   /** Тестовий хелпер: витрата на AI (аналог llm_calls.cost_usd). */
   recordAiCost(householdId: string, costUsd: number): void;
 } {
@@ -76,6 +87,8 @@ export function createMemoryRepository(
   }[] = [];
   const defaultAccounts = new Map<string, string | null>();
   const budgetAlertsOff = new Set<string>();
+  const recurringOff = new Set<string>();
+  const digestOff = new Set<string>();
   const categoryRules: CategoryRule[] = [];
   const receipts: Receipt[] = [];
   const receiptImages = new Map<string, Uint8Array>();
@@ -119,7 +132,27 @@ export function createMemoryRepository(
     return next;
   }
 
+  const clock = seed.clock ?? now;
+  const planning = createMemoryPlanning({
+    userId,
+    clock,
+    household,
+    accounts,
+    categories,
+    transactions,
+    createTransaction: (input) => repo.createTransaction(input),
+    toBase(amountMinor, currency, base) {
+      try {
+        return baseAmount({ amountMinor, currency, fxRate: null }, base).baseMinor;
+      } catch {
+        return null;
+      }
+    },
+    id,
+  });
+
   const repo: FinanceRepository = {
+    ...planning.methods,
     listHouseholds: () => Promise.resolve([...households]),
     createHousehold(input) {
       const hid = id('hh');
@@ -186,6 +219,8 @@ export function createMemoryRepository(
         displayName: me?.displayName ?? '',
         defaultAccountId: defaultAccounts.get(hid) ?? null,
         budgetAlerts: !budgetAlertsOff.has(hid),
+        recurringReminders: !recurringOff.has(hid),
+        weeklyDigest: !digestOff.has(hid),
       });
     },
     setDefaultAccount(hid, accountId) {
@@ -203,6 +238,17 @@ export function createMemoryRepository(
       household(hid);
       if (enabled) budgetAlertsOff.delete(hid);
       else budgetAlertsOff.add(hid);
+      return Promise.resolve();
+    },
+    setNotificationPrefs(hid, prefs) {
+      household(hid);
+      const apply = (set: Set<string>, value: boolean | undefined) => {
+        if (value === true) set.delete(hid);
+        else if (value === false) set.add(hid);
+      };
+      apply(budgetAlertsOff, prefs.budget);
+      apply(recurringOff, prefs.recurring);
+      apply(digestOff, prefs.digest);
       return Promise.resolve();
     },
     createTelegramLinkToken(hid) {
@@ -408,6 +454,8 @@ export function createMemoryRepository(
       history.set(t.id, []);
       actions.push({ entityType: 'transaction', entityId: t.id });
       notifyExpense(t);
+      planning.matchTransaction(t);
+      seed.onTransactionCreated?.(t);
       return Promise.resolve(t);
     },
     updateTransaction(tid, patch: TransactionPatchRecord) {
@@ -950,6 +998,8 @@ export function createMemoryRepository(
   }
 
   return Object.assign(repo, {
+    planning,
+    scheduleRecurring: () => planning.scheduleRecurring(),
     households,
     accounts,
     categories,

@@ -9,6 +9,9 @@ import { createTransferService } from './transfers.js';
 import { createBudgetService } from './budgets.js';
 import { createTelegramService } from './telegram.js';
 import { createReceiptService } from './receipts.js';
+import { createGoalService } from './goals.js';
+import { createRecurringService } from './recurring.js';
+import { createDigestService } from './digest.js';
 
 export * from './errors.js';
 export * from './model.js';
@@ -59,6 +62,9 @@ export function createFinanceServices(repo: FinanceRepository, clock: () => Inst
     budgets: createBudgetService(repo, clock),
     telegram: createTelegramService(repo),
     receipts: createReceiptService(repo),
+    goals: createGoalService(repo, clock),
+    recurring: createRecurringService(repo, clock),
+    digest: createDigestService(repo, clock),
   };
 }
 
@@ -78,3 +84,45 @@ export {
   receiptTolerance,
   sha256Hex,
 } from './receipts.js';
+export {
+  SAVINGS_MONTHS,
+  createGoalService,
+  savingsRate,
+  toGoal,
+  type Goal,
+  type GoalContribution,
+  type GoalInput,
+  type GoalService,
+  type GoalUpdate,
+  type GoalView,
+  type GoalsOverview,
+  type SavingsMonth,
+  type SavingsRate,
+} from './goals.js';
+export {
+  forecastGoals,
+  goalOrder,
+  monthsUntil,
+  type GoalForecast,
+  type GoalStatus,
+} from './goal-forecast.js';
+export {
+  PRICE_LOOKBACK_DAYS,
+  RECURRING_FREQUENCIES,
+  createRecurringService,
+  type PendingOccurrence,
+  type RecurringInput,
+  type RecurringService,
+  type RecurringUpdate,
+  type UpcomingPayment,
+} from './recurring.js';
+export { detectPriceChanges, merchantKey, type PriceChange } from './price-changes.js';
+export { firstSeqOnOrAfter, recurringDate, recurringDatesBetween } from './schedule.js';
+export {
+  createDigestService,
+  digestInsight,
+  weekStartOf,
+  type DigestInsight,
+  type DigestService,
+  type WeeklyDigest,
+} from './digest.js';
