@@ -7,6 +7,7 @@ import { BrowserRouter } from 'react-router';
 import { App } from './App';
 import { ToastProvider } from './components/Toast';
 import { I18nProvider } from './i18n';
+import { AdvisorProvider, createSupabaseAdvisorClient } from './lib/advisor';
 import { SupabaseAuthProvider } from './lib/auth';
 import { LiveUpdatesProvider } from './lib/live';
 import { ServicesProvider } from './lib/services';
@@ -16,6 +17,7 @@ import './styles.css';
 const client = createBrowserClient();
 const services = createFinanceServices(createSupabaseFinanceRepository(client));
 const live = createSupabaseLiveUpdates(client);
+const advisor = createSupabaseAdvisorClient(client);
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
 });
@@ -27,15 +29,17 @@ createRoot(root).render(
     <I18nProvider>
       <SupabaseAuthProvider client={client}>
         <ServicesProvider services={services}>
-          <QueryClientProvider client={queryClient}>
-            <LiveUpdatesProvider live={live}>
-              <BrowserRouter>
-                <ToastProvider>
-                  <App />
-                </ToastProvider>
-              </BrowserRouter>
-            </LiveUpdatesProvider>
-          </QueryClientProvider>
+          <AdvisorProvider client={advisor}>
+            <QueryClientProvider client={queryClient}>
+              <LiveUpdatesProvider live={live}>
+                <BrowserRouter>
+                  <ToastProvider>
+                    <App />
+                  </ToastProvider>
+                </BrowserRouter>
+              </LiveUpdatesProvider>
+            </QueryClientProvider>
+          </AdvisorProvider>
         </ServicesProvider>
       </SupabaseAuthProvider>
     </I18nProvider>

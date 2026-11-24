@@ -30,7 +30,9 @@ Deno.test('без JWT → 401, битий JSON → 400, поганий запи�
   assertEquals(noAuth.status, 401);
   await noAuth.body?.cancel();
   const headers = { authorization: 'Bearer test.jwt.token' };
-  const bad = await handle(new Request('http://edge/advisor', { method: 'POST', headers, body: '{' }));
+  const bad = await handle(
+    new Request('http://edge/advisor', { method: 'POST', headers, body: '{' }),
+  );
   assertEquals(bad.status, 400);
   await bad.body?.cancel();
   const empty = await handle(

@@ -5,6 +5,7 @@ import { useI18n } from './i18n';
 import { useAuth } from './lib/auth';
 import { useCurrentHousehold } from './lib/household';
 import { AccountsPage } from './pages/AccountsPage';
+import { AdvisorPage } from './pages/AdvisorPage';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { GoalsPage } from './pages/GoalsPage';
@@ -59,6 +60,7 @@ export function App() {
             </Suspense>
           }
         />
+        <Route path="/advisor" element={<AdvisorPage />} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/transfers" element={<TransfersPage />} />
         <Route path="/accounts" element={<AccountsPage />} />
