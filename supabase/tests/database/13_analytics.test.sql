@@ -5,6 +5,9 @@ begin;
 \ir _helpers.psql
 select no_plan();
 
+-- чистий набір курсів НБУ (тест у транзакції, відкочується): незалежно від локальних даних
+delete from public.fx_rates where source = 'nbu' and household_id is null;
+
 -- курси НБУ: USD 41 (20.11), 42 (21.11); EUR — немає
 select is(private.ingest_nbu_rates($$[
   {"r030":840,"txt":"Долар США","rate":41,"cc":"USD","exchangedate":"20.11.2026"},

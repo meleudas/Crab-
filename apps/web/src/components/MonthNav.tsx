@@ -7,6 +7,7 @@ import {
   previousHouseholdMonth,
   today,
 } from '@crab/core';
+import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtMonthTitle } from '../lib/format';
@@ -28,10 +29,17 @@ export function useMonthParams() {
   const currentKey = householdMonthOf(today(household.settings.timeZone), startDay).key;
   const month =
     safeMonth(params.get('m') ?? currentKey, startDay) ?? householdMonthByKey(currentKey, startDay);
+  // Останні параметри — синхронно: функціональна форма setSearchParams у react-router не
+  // ставить оновлення в чергу, тож дві швидкі зміни фільтрів перетирали б одна одну.
+  const latest = useRef(params);
+  useEffect(() => {
+    latest.current = params;
+  }, [params]);
   const setParam = (name: string, value: string) => {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(latest.current);
     if (value) next.set(name, value);
     else next.delete(name);
+    latest.current = next;
     setParams(next, { replace: true });
   };
   return { month, params, setParam, startDay };

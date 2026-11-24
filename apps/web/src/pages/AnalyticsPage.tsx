@@ -4,6 +4,7 @@ import {
   type CurrencyCode,
   type Dashboard,
   type ExportQuery,
+  type MoneyDelta,
   buildCategoryTree,
   isCurrencyCode,
 } from '@crab/core';
@@ -291,6 +292,15 @@ export function AnalyticsPage() {
   );
 }
 
+/** Компактна зміна; без зміни — «0%», щоб підпис «до мин. міс.» не висів без значення. */
+function Change({ delta, good }: { delta: MoneyDelta; good: 'up' | 'down' }) {
+  return delta.delta.amount === 0n ? (
+    <span className="delta muted small">0%</span>
+  ) : (
+    <DeltaBadge delta={delta} good={good} compact />
+  );
+}
+
 function DashboardView({ d, filtered }: { d: Dashboard; filtered: boolean }) {
   const { t, locale } = useI18n();
   const cur = d.currency;
@@ -343,9 +353,9 @@ function DashboardView({ d, filtered }: { d: Dashboard; filtered: boolean }) {
           <span className="muted small">{t('summary.income')}</span>
           <strong className="income">{fmtMoney(d.summary.income, locale)}</strong>
           <span className="deltas">
-            <DeltaBadge delta={d.vsPrevious.income} good="up" compact />{' '}
+            <Change delta={d.vsPrevious.income} good="up" />{' '}
             <span className="muted small">{t('analytics.mom')}</span>{' '}
-            <DeltaBadge delta={d.vsYearAgo.income} good="up" compact />{' '}
+            <Change delta={d.vsYearAgo.income} good="up" />{' '}
             <span className="muted small">{t('analytics.yoy')}</span>
           </span>
         </div>
@@ -353,9 +363,9 @@ function DashboardView({ d, filtered }: { d: Dashboard; filtered: boolean }) {
           <span className="muted small">{t('summary.expense')}</span>
           <strong className="expense">{fmtMoney(d.summary.expense, locale)}</strong>
           <span className="deltas">
-            <DeltaBadge delta={d.vsPrevious.expense} good="down" compact />{' '}
+            <Change delta={d.vsPrevious.expense} good="down" />{' '}
             <span className="muted small">{t('analytics.mom')}</span>{' '}
-            <DeltaBadge delta={d.vsYearAgo.expense} good="down" compact />{' '}
+            <Change delta={d.vsYearAgo.expense} good="down" />{' '}
             <span className="muted small">{t('analytics.yoy')}</span>
           </span>
         </div>
@@ -405,7 +415,7 @@ function DashboardView({ d, filtered }: { d: Dashboard; filtered: boolean }) {
             <ComposedChart data={cashflow}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="label" fontSize={12} />
-              <YAxis tickFormatter={axis} fontSize={12} width={48} />
+              <YAxis tickFormatter={axis} fontSize={12} width={64} />
               <Tooltip formatter={tip} />
               <Legend />
               <Bar
@@ -499,7 +509,7 @@ function DashboardView({ d, filtered }: { d: Dashboard; filtered: boolean }) {
             <LineChart data={daily}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="day" fontSize={12} />
-              <YAxis tickFormatter={axis} fontSize={12} width={48} />
+              <YAxis tickFormatter={axis} fontSize={12} width={64} />
               <Tooltip
                 formatter={tip}
                 labelFormatter={(l) =>
@@ -562,7 +572,7 @@ function DashboardView({ d, filtered }: { d: Dashboard; filtered: boolean }) {
             <AreaChart data={netWorth}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="label" fontSize={12} />
-              <YAxis tickFormatter={axis} fontSize={12} width={48} />
+              <YAxis tickFormatter={axis} fontSize={12} width={64} />
               <Tooltip formatter={tip} />
               <Legend />
               {accountIds.map((id, i) => (

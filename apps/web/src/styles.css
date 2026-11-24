@@ -983,3 +983,15 @@ table.data td.num {
 .live-dot.offline {
   color: var(--danger);
 }
+@media (max-width: 1480px) {
+  /* 10 вкладок + індикатор «наживо»: email у шапці ховаємо, щоб не обрізалась кнопка «Вийти» */
+  .topbar-right .muted.small {
+    display: none;
+  }
+  .tabs a {
+    padding: 8px 8px;
+  }
+  .topbar {
+    flex-wrap: wrap;
+  }
+}

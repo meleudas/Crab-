@@ -1,5 +1,5 @@
 import { createMemoryLiveUpdates } from '@crab/core';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryServices, renderApp, seedHousehold } from './test/render';
@@ -117,6 +117,22 @@ describe('web: фаза 8 — аналітика', () => {
     await waitFor(() => {
       const stat = screen.getByText('Витрати', { selector: '.stat span' }).closest('.stat');
       expect(nb(stat?.textContent)).toMatch(/^Витрати2 100/);
+    });
+  });
+
+  it('дві швидкі зміни фільтрів не перетирають одна одну', async () => {
+    const { services, groceries } = await seed();
+    renderApp(services, '/analytics?m=2026-11');
+    await screen.findByTestId('chart-cashflow');
+    act(() => {
+      fireEvent.change(screen.getByLabelText('Категорія', { exact: true }), {
+        target: { value: groceries.id },
+      });
+      fireEvent.change(screen.getByLabelText('Видимість'), { target: { value: 'shared' } });
+    });
+    await waitFor(() => {
+      const stat = screen.getByText('Витрати', { selector: '.stat span' }).closest('.stat');
+      expect(nb(stat?.textContent)).toMatch(/^Витрати1 200/);
     });
   });
 
