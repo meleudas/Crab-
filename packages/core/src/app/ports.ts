@@ -23,7 +23,7 @@ export interface FinanceRepository {
   listHouseholds(): Promise<Household[]>;
   createHousehold(input: NewHouseholdRecord): Promise<string>;
   updateHousehold(id: string, patch: HouseholdPatchRecord): Promise<void>;
-  setCurrentHousehold(id: string | null): Promise<void>;
+  setCurrentHousehold(id: string): Promise<void>;
   deleteHousehold(id: string): Promise<void>;
   restoreHousehold(id: string): Promise<void>;
   createInvite(householdId: string): Promise<{ token: string; expiresAt: string }>;

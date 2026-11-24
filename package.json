@@ -19,13 +19,16 @@
     "supabase:stop": "supabase stop",
     "supabase:reset": "supabase db reset",
     "db:types": "supabase gen types typescript --local --schema public > packages/core/src/db/database.types.ts && prettier --write packages/core/src/db/database.types.ts",
-    "test:db": "supabase test db"
+    "test:db": "supabase test db",
+    "dev:web": "pnpm --filter @crab/web dev",
+    "build:web": "pnpm --filter @crab/web build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",
     "prettier": "^3.10.1",
     "supabase": "^3.3.0",

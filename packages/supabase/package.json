@@ -1,0 +1,21 @@
+{
+  "name": "@crab/supabase",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Адаптер FinanceRepository поверх Supabase (PostgREST + RPC) для web і бота.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@crab/core": "workspace:*",
+    "@supabase/supabase-js": "^2.119.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
+}

@@ -1,0 +1,61 @@
+import { type FinanceServices, createFinanceServices, createMemoryRepository } from '@crab/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { App } from '../App';
+import { ToastProvider } from '../components/Toast';
+import { I18nProvider } from '../i18n';
+import { StaticAuthProvider } from '../lib/auth';
+import { ServicesProvider } from '../lib/services';
+
+export const NOW = '2026-11-24T08:00:00Z';
+
+export function memoryServices() {
+  const repo = createMemoryRepository();
+  return { repo, services: createFinanceServices(repo, () => NOW) };
+}
+
+/** Household з рахунком і парою категорій — типовий стан після онбордингу. */
+export async function seedHousehold(services: FinanceServices, name = 'Дім') {
+  const hid = await services.households.create({ name, displayName: 'Макс' });
+  const card = await services.accounts.create({
+    householdId: hid,
+    name: 'Картка',
+    type: 'card',
+    currency: 'UAH',
+    openingBalance: '1000',
+  });
+  const food = await services.categories.create({ householdId: hid, name: 'Їжа', icon: '🍽' });
+  const groceries = await services.categories.create({
+    householdId: hid,
+    name: 'Продукти',
+    parentId: food.id,
+  });
+  await services.categories.create({ householdId: hid, name: 'Зарплата', kind: 'income' });
+  return { hid, card, food, groceries };
+}
+
+export function renderApp(services: FinanceServices, path = '/transactions') {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <I18nProvider>
+      <StaticAuthProvider
+        value={{
+          user: { id: 'user-1', email: 'max@example.test' },
+          sendMagicLink: () => Promise.resolve(),
+          signOut: () => Promise.resolve(),
+        }}
+      >
+        <ServicesProvider services={services}>
+          <QueryClientProvider client={queryClient}>
+            <MemoryRouter initialEntries={[path]}>
+              <ToastProvider>
+                <App />
+              </ToastProvider>
+            </MemoryRouter>
+          </QueryClientProvider>
+        </ServicesProvider>
+      </StaticAuthProvider>
+    </I18nProvider>,
+  );
+}

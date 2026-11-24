@@ -1,0 +1,51 @@
+import { Navigate, Route, Routes, useParams } from 'react-router';
+import { Layout } from './components/Layout';
+import { useI18n } from './i18n';
+import { useAuth } from './lib/auth';
+import { useCurrentHousehold } from './lib/household';
+import { AccountsPage } from './pages/AccountsPage';
+import { CategoriesPage } from './pages/CategoriesPage';
+import { LoginPage } from './pages/LoginPage';
+import { InvitePage, OnboardingPage } from './pages/OnboardingPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { TransactionsPage } from './pages/TransactionsPage';
+
+function Loading() {
+  const { t } = useI18n();
+  return <p className="centered muted">{t('common.loading')}</p>;
+}
+
+function InviteRoute() {
+  const { token = '' } = useParams();
+  return <InvitePage token={token} />;
+}
+
+/** Без household — онбординг (створити / прийняти інвайт), інакше — застосунок. */
+function RequireHousehold() {
+  const { household, isLoading } = useCurrentHousehold();
+  if (isLoading) return <Loading />;
+  if (!household) {
+    // Немає активних (новий користувач або всі soft-deleted) — онбординг, там же відновлення.
+    return <OnboardingPage />;
+  }
+  return <Layout />;
+}
+
+export function App() {
+  const { user } = useAuth();
+  if (user === undefined) return <Loading />;
+  if (user === null) return <LoginPage />;
+  return (
+    <Routes>
+      <Route path="/invite/:token" element={<InviteRoute />} />
+      <Route path="/households/new" element={<OnboardingPage />} />
+      <Route element={<RequireHousehold />}>
+        <Route path="/transactions" element={<TransactionsPage />} />
+        <Route path="/accounts" element={<AccountsPage />} />
+        <Route path="/categories" element={<CategoriesPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/transactions" replace />} />
+      </Route>
+    </Routes>
+  );
+}
