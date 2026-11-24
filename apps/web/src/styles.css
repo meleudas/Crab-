@@ -838,7 +838,14 @@ p.field-error {
 }
 .inline-form {
   margin-top: 8px;
+  display: flex;
+  gap: 8px;
   align-items: flex-end;
+  flex-wrap: wrap;
+}
+.inline-form .field {
+  flex: 0 1 200px;
+  margin-bottom: 0;
 }
 .payments-list {
   list-style: none;
@@ -870,7 +877,7 @@ p.field-error {
 .budget .committed {
   color: #b54708;
 }
-.budget .bar .committed-part {
+.budget .bar span.committed-part {
   background: repeating-linear-gradient(
     45deg,
     #f7900966,

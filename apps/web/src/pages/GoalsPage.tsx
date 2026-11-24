@@ -382,7 +382,7 @@ function GoalRowView({
       </div>
       {mode && (
         <form
-          className="row inline-form"
+          className="inline-form"
           aria-label={`${t(mode === 'withdraw' ? 'goals.withdraw' : 'goals.contribute')}: ${goal.name}`}
           onSubmit={(e: SyntheticEvent) => {
             e.preventDefault();
