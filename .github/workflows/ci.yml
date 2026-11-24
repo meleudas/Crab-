@@ -42,15 +42,16 @@ jobs:
           deno-version: v2.x
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @crab/bot build:edge
-      - name: Deno smoke test (webhook, /notify, /healthz)
+      - name: Deno smoke test (webhook, /notify, /healthz, deep health)
         working-directory: supabase/functions/telegram-bot
         run: deno test --allow-env --allow-read smoke.test.ts
-      - name: Deno smoke test порадника (CORS, 401/400, /healthz)
+      - name: Deno smoke test порадника (CORS, 401/400, /healthz, deep health)
         working-directory: supabase/functions/advisor
         run: deno test --allow-env --allow-read smoke.test.ts
 
   db:
-    # Міграції + pgTAP-тести (RLS «чужий користувач», ролі, констрейнти) на локальному Supabase.
+    # Міграції + pgTAP-тести (RLS «чужий користувач», ролі, констрейнти) на локальному Supabase,
+    # інтеграційні тести і тренування відновлення з бекапу (фаза 10).
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -71,6 +72,8 @@ jobs:
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           SUPABASE_JWT_SECRET="$JWT_SECRET" \
             pnpm exec vitest run --project integration
+      - name: Restore drill (бекап → upload → db reset → restore → ті самі рядки й вхід)
+        run: ops/backup/drill.sh
       - name: Generated DB types are up to date
         run: |
           pnpm db:types

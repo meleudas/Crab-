@@ -1,3 +1,4 @@
+import type { RateBucket } from './rate-limits.js';
 import { isCurrencyCode } from '../money/currency.js';
 import { assertMonthStartDay } from '../time/period.js';
 import { isValidTimeZone, DEFAULT_TIME_ZONE } from '../time/timezone.js';
@@ -101,6 +102,13 @@ export function createHouseholdService(repo: FinanceRepository) {
         throw new ValidationError('aiDailyLimit', 'invalid');
       await repo.setAiDailyLimit(householdId, Math.round(limitUsd * 100) / 100);
     },
+
+    /**
+     * Фаза 10: врахувати подію в ліміті частоти household (`bot` — повідомлення боту, `ai` — запити
+     * до моделі). allowed = false — подію відхилено, retryAfterSec — коли можна знову.
+     */
+    consumeRate: (householdId: string, bucket: RateBucket) =>
+      repo.consumeRateLimit(householdId, bucket),
 
     async acceptInvite(token: string, displayName: string): Promise<string> {
       const t = token.trim();

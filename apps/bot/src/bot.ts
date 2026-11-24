@@ -2,6 +2,7 @@ import {
   type AiEntryResult,
   type AiProvider,
   MAX_VOICE_SECONDS,
+  gateProvider,
   isSimpleEntry,
   parseEntryWithAi,
   transcribeVoice,
@@ -19,6 +20,8 @@ import {
   type LocalDate,
   NotFoundError,
   type ParsedEntry,
+  type RateBucket,
+  type RateLimitResult,
   UndoConflictError,
   UndoExpiredError,
   ValidationError,
@@ -62,7 +65,9 @@ import * as T from './texts.js';
 export interface BotDeps {
   readonly telegram: TelegramApi;
   readonly backend: BotBackend;
-  readonly logger?: { error(message: string, error: unknown): void };
+  readonly logger?: {
+    error(message: string, error: unknown, fields?: Record<string, unknown>): void;
+  };
   /** Годинник для «сьогодні» (тести). */
   readonly clock?: () => InstantInput;
   /** AI-провайдер (OpenAI); null — лише правила, голосові недоступні. */
@@ -121,6 +126,28 @@ export function createBot(deps: BotDeps) {
       ai,
     });
 
+  /**
+   * Фаза 10 (рішення 64): врахувати подію в ліміті частоти household. null — у межах ліміту
+   * (або перевірка впала: ліміт — захист від зловживань, не причина губити запис).
+   */
+  async function overLimit(ctx: Ctx, bucket: RateBucket): Promise<RateLimitResult | null> {
+    try {
+      const r = await ctx.services.households.consumeRate(ctx.household.id, bucket);
+      return r.allowed ? null : r;
+    } catch (error) {
+      log.error('rate limit check failed', error, { bucket });
+      return null;
+    }
+  }
+
+  /** Повідомлення боту понад ліміт: попереджаємо один раз за вікно, далі мовчки ігноруємо. */
+  async function botLimited(ctx: Ctx): Promise<boolean> {
+    const r = await overLimit(ctx, 'bot');
+    if (!r) return false;
+    if (r.hits === r.limit + 1) await reply(ctx.chatId, T.rateLimitedText(r.retryAfterSec));
+    return true;
+  }
+
   /** Денний ліміт AI household (рішення фази 6): вичерпано — AI не викликаємо. */
   async function aiAllowed(ctx: Ctx): Promise<boolean> {
     if (!ai) return false;
@@ -138,6 +165,7 @@ export function createBot(deps: BotDeps) {
     ai,
     log,
     aiAllowed: (ctx) => aiAllowed(ctx),
+    aiRate: (ctx) => overLimit(ctx, 'ai'),
     budgetWarning: (ctx, date, categoryIds) => budgetWarning(ctx, date, categoryIds),
     afterSave: () => notifier.drain().then(() => undefined),
   });
@@ -146,6 +174,7 @@ export function createBot(deps: BotDeps) {
     telegram,
     ai,
     log,
+    aiRate: (ctx) => overLimit(ctx, 'ai'),
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
 
@@ -204,7 +233,7 @@ export function createBot(deps: BotDeps) {
       if (update.message) await onMessage(update.message);
       else if (update.callback_query) await onCallback(update.callback_query);
     } catch (error) {
-      log.error(`update ${String(update.update_id)} failed`, error);
+      log.error('update failed', error, { update_id: update.update_id });
       await backend.releaseUpdate(update.update_id).catch(() => undefined);
       if (chatId !== undefined) {
         await send(
@@ -224,6 +253,7 @@ export function createBot(deps: BotDeps) {
       const ctx = await contextFor(from, chatId);
       if (ctx === 'unlinked') return reply(chatId, T.NOT_LINKED);
       if (ctx === 'no_household') return reply(chatId, T.NO_HOUSEHOLD);
+      if (await botLimited(ctx)) return;
       if (voice) return onVoice(ctx, voice, message);
       return receipts.onPhoto(ctx, message);
     }
@@ -246,6 +276,7 @@ export function createBot(deps: BotDeps) {
     const ctx = await contextFor(from, chatId);
     if (ctx === 'unlinked') return reply(chatId, T.NOT_LINKED);
     if (ctx === 'no_household') return reply(chatId, T.NO_HOUSEHOLD);
+    if (await botLimited(ctx)) return;
 
     switch (cmd) {
       case '':
@@ -329,6 +360,15 @@ export function createBot(deps: BotDeps) {
       await telegram
         .sendChatAction({ chat_id: ctx.chatId, action: 'typing' })
         .catch(() => undefined);
+    // Ліміт частоти AI рахуємо лише тоді, коли парсер справді кличе модель (не для «кава 65»).
+    const gate = { limited: false };
+    const provider =
+      allowed && ai
+        ? gateProvider(ai, async () => {
+            gate.limited = (await overLimit(ctx, 'ai')) !== null;
+            return !gate.limited;
+          })
+        : null;
     const result = await parseEntryWithAi(
       text,
       {
@@ -338,7 +378,7 @@ export function createBot(deps: BotDeps) {
         baseCurrency: ctx.household.settings.baseCurrency,
         rules,
       },
-      { provider: allowed ? ai : null },
+      { provider },
     );
     const capped =
       ai !== null &&
@@ -374,6 +414,7 @@ export function createBot(deps: BotDeps) {
       ai: {
         ...draftAi(result, parsed, callIds, opts.transcript ?? null),
         ...(capped ? { fallback: 'ai_cap' } : {}),
+        ...(gate.limited ? { fallback: 'ai_rate' } : {}),
       },
     };
     const draft = await ctx.session.drafts.create({
@@ -426,6 +467,8 @@ export function createBot(deps: BotDeps) {
   ): Promise<void> {
     if (!ai) return reply(ctx.chatId, T.VOICE_NO_AI);
     if (!(await aiAllowed(ctx))) return reply(ctx.chatId, T.AI_CAPPED_VOICE);
+    const limited = await overLimit(ctx, 'ai');
+    if (limited) return reply(ctx.chatId, T.aiRateLimitedText(limited.retryAfterSec));
     if (voice.duration > MAX_VOICE_SECONDS || (voice.file_size ?? 0) > MAX_VOICE_BYTES)
       return reply(ctx.chatId, T.VOICE_TOO_LONG);
     // «прийняв» одразу (SPEC: < 1,5 с), картка прийде редагуванням цього повідомлення
@@ -555,6 +598,7 @@ export function createBot(deps: BotDeps) {
     else if (meta?.fallback === 'provider_error' || meta?.fallback === 'invalid_output')
       lines.push('ℹ️ AI зараз недоступний — розібрав за правилами, перевірте.');
     else if (meta?.fallback === 'ai_cap') lines.push(T.AI_CAPPED_NOTE);
+    else if (meta?.fallback === 'ai_rate') lines.push(T.AI_RATE_NOTE);
     if (lines.length > 0) lines.push('');
     if (d.kind === 'transfer') {
       lines.push(`🔁 Переказ · ${amount}`);
@@ -1300,7 +1344,7 @@ export function createBot(deps: BotDeps) {
     return 'Перемкнуто';
   }
 
-  return { handleUpdate, notifier };
+  return { handleUpdate, notifier, backend };
 }
 
 export type Bot = ReturnType<typeof createBot>;

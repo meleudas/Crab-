@@ -2,6 +2,8 @@ import { type Env, MissingEnvError, aiFromEnv } from './ai-env.js';
 import { createBot } from './bot.js';
 import { createSupabaseBotBackend } from './supabase-backend.js';
 import { createTelegramApi } from './telegram.js';
+import { type Logger, loggerFromEnv } from './observability.js';
+import type { WebhookOptions } from './webhook.js';
 
 export { type Env, MissingEnvError, aiFromEnv };
 
@@ -29,14 +31,18 @@ export function botFromEnv(env: Env) {
     serviceRoleKey: required(env, 'SUPABASE_SERVICE_ROLE_KEY'),
     jwtSecret: required(env, 'CRAB_JWT_SECRET', 'SUPABASE_JWT_SECRET'),
   });
-  const bot = createBot({ telegram, backend, ai: aiFromEnv(env) });
-  return { bot, telegram, backend };
+  const logger = loggerFromEnv(env, 'telegram-bot');
+  const bot = createBot({ telegram, backend, ai: aiFromEnv(env, logger), logger });
+  return { bot, telegram, backend, logger };
 }
 
-export function webhookOptionsFromEnv(env: Env) {
+export function webhookOptionsFromEnv(env: Env, logger?: Logger): WebhookOptions {
   const notifierSecret = env('CRAB_NOTIFIER_SECRET');
+  const release = env('CRAB_RELEASE');
   return {
     secret: required(env, 'TELEGRAM_WEBHOOK_SECRET'),
     ...(notifierSecret ? { notifierSecret } : {}),
+    ...(logger ? { logger } : {}),
+    health: { aiConfigured: Boolean(env('OPENAI_API_KEY')), ...(release ? { release } : {}) },
   };
 }

@@ -41,6 +41,8 @@ export interface AdvisorRunInput {
   /** Для latency в журналі. */
   readonly timer?: () => number;
   readonly maxRounds?: number;
+  /** Фаза 10: межа часу на весь хід, мс (за замовчуванням 50 с). */
+  readonly deadlineMs?: number;
   /** Після кожного виклику моделі — щоб ліміт враховував витрати поточного ходу. */
   readonly onCall?: (call: AiCallRecord) => void;
 }
@@ -59,6 +61,9 @@ export interface AdvisorRunResult {
   /** Сирі результати інструментів (JSON) — для незалежної перевірки в eval. */
   readonly toolOutputs: readonly string[];
 }
+
+/** Фаза 10: межа ходу порадника (Telegram чекає відповідь вебхука до ~60 с). */
+export const ADVISOR_DEADLINE_MS = 50_000;
 
 export const ADVISOR_CAPPED_TEXT =
   'Денний ліміт AI для household вичерпано — порадник відпочиває до завтра. Цифри можна переглянути в «Аналітиці» або командами /today, /month.';
@@ -115,6 +120,9 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
   const { provider, question } = input;
   const timer = input.timer ?? (() => Date.now());
   const maxRounds = input.maxRounds ?? 5;
+  // Фаза 10: увесь хід — не довше 50 с (Telegram чекає відповідь вебхука ~60 с).
+  const deadlineMs = input.deadlineMs ?? ADVISOR_DEADLINE_MS;
+  const turnStarted = timer();
   const calls: AiCallRecord[] = [];
   const pushCall = (call: AiCallRecord) => {
     calls.push(call);
@@ -174,6 +182,8 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
 
   for (let round = 0; round < maxRounds + 1; round += 1) {
     if (round > 0 && !(await input.allowed())) return fallback('fallback', true);
+    const left = deadlineMs - (timer() - turnStarted);
+    if (round > 0 && left < 3_000) return fallback('fallback');
     const started = timer();
     let res;
     try {
@@ -182,6 +192,7 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
         messages,
         ...(round < maxRounds ? { tools: ADVISOR_TOOLS } : {}),
         maxTokens: 700,
+        timeoutMs: Math.max(1_000, left),
       });
     } catch (error) {
       pushCall({

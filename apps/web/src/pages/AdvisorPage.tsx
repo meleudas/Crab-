@@ -6,7 +6,7 @@ import { ErrorBanner } from '../components/Field';
 import { useToast } from '../components/Toast';
 import { errorMessage, useI18n } from '../i18n';
 import type { MessageKey } from '../i18n/uk';
-import { AdvisorUnavailableError, useAdvisorClient } from '../lib/advisor';
+import { AdvisorRateLimitedError, AdvisorUnavailableError, useAdvisorClient } from '../lib/advisor';
 import { useHousehold } from '../lib/household';
 import { keys } from '../lib/queries';
 import { useServices } from '../lib/services';
@@ -153,11 +153,15 @@ export function AdvisorPage() {
     if (q !== '' && !ask.isPending) ask.mutate(q);
   };
   const askError =
-    ask.error instanceof AdvisorUnavailableError
-      ? t('advisor.unavailable')
-      : ask.error
-        ? errorMessage(t, ask.error)
-        : null;
+    ask.error instanceof AdvisorRateLimitedError
+      ? t('advisor.rateLimited', {
+          min: String(Math.max(1, Math.ceil(ask.error.retryAfterSec / 60))),
+        })
+      : ask.error instanceof AdvisorUnavailableError
+        ? t('advisor.unavailable')
+        : ask.error
+          ? errorMessage(t, ask.error)
+          : null;
 
   return (
     <div className="page advisor">

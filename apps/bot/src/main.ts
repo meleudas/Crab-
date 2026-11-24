@@ -7,7 +7,7 @@ import { runPolling, startWebhookServer } from './server.js';
 const env = (name: string) => process.env[name];
 
 async function main() {
-  const { bot, telegram } = botFromEnv(env);
+  const { bot, telegram, logger } = botFromEnv(env);
   console.log(
     process.env.OPENAI_API_KEY
       ? 'AI: OpenAI (розбір тексту, голосові, фото чеків)'
@@ -15,7 +15,7 @@ async function main() {
   );
   const mode = process.env.BOT_MODE ?? 'polling';
   if (mode === 'webhook') {
-    const options = webhookOptionsFromEnv(env);
+    const options = webhookOptionsFromEnv(env, logger);
     const port = Number(process.env.PORT ?? '8787');
     const publicUrl = process.env.TELEGRAM_WEBHOOK_URL;
     startWebhookServer(bot, { ...options, port });

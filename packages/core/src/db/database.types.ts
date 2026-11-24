@@ -1744,6 +1744,13 @@ export type Database = {
         }[];
       };
       bot_finish_job: { Args: { p_error?: string; p_job_id: number }; Returns: undefined };
+      bot_owner_recipients: {
+        Args: { p_household_id: string };
+        Returns: {
+          telegram_user_id: number;
+          user_id: string;
+        }[];
+      };
       bot_recurring_reminder: {
         Args: { p_occurrence_id: string };
         Returns: {
@@ -1829,6 +1836,15 @@ export type Database = {
           isOneToOne: false;
           isSetofReturn: true;
         };
+      };
+      consume_rate_limit: {
+        Args: { p_bucket: string; p_household_id: string };
+        Returns: {
+          allowed: boolean;
+          hits: number;
+          max_hits: number;
+          retry_after_sec: number;
+        }[];
       };
       consume_telegram_link_token: {
         Args: { p_telegram_user_id: number; p_telegram_username?: string; p_token: string };
@@ -2142,6 +2158,11 @@ export type Database = {
           on_date: string;
           value_minor: number;
         }[];
+      };
+      ops_health: { Args: Record<PropertyKey, never>; Returns: Json };
+      ops_record_backup: {
+        Args: { p_bytes: number; p_error?: string; p_object_path: string; p_status?: string };
+        Returns: undefined;
       };
       period_summary: {
         Args: {

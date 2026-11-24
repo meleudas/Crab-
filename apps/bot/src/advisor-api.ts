@@ -6,6 +6,8 @@ import { createFinanceServices } from '@crab/core';
 import { type CrabSupabaseClient, createSupabaseFinanceRepository } from '@crab/supabase';
 import { createClient } from '@supabase/supabase-js';
 import { type Env, MissingEnvError, aiFromEnv } from './ai-env.js';
+import { type HealthCheck, healthResponse } from './health.js';
+import { type Logger, correlationId, createLogger, loggerFromEnv } from './observability.js';
 import { createSupabaseLlmCallStore } from './supabase-backend.js';
 
 export interface AdvisorApiDeps {
@@ -14,18 +16,25 @@ export interface AdvisorApiDeps {
   readonly provider: AiProvider | null;
   /** Дозволений Origin для CORS ('*' — будь-який; авторизація — Bearer JWT, не cookie). */
   readonly allowedOrigin?: string;
-  readonly log?: Pick<Console, 'error'>;
+  /** Фаза 10: структурований логер (JSON + Sentry); без нього — console. */
+  readonly log?: Logger;
+  readonly release?: string;
+  /** Для глибокої перевірки (тести підставляють свій). */
+  readonly fetch?: typeof fetch;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promise<Response> {
   const origin = deps.allowedOrigin ?? '*';
-  const log = deps.log ?? console;
+  const root = deps.log ?? createLogger({ fields: { component: 'advisor' } });
+  const doFetch = deps.fetch ?? fetch;
   const cors = {
     'access-control-allow-origin': origin,
     'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
     'access-control-allow-methods': 'POST, OPTIONS',
+    // фаза 10: браузер має бачити, коли повторити (429) і id запиту для звернення в підтримку
+    'access-control-expose-headers': 'retry-after, x-correlation-id',
     vary: 'Origin',
   };
   const json = (status: number, body: unknown) =>
@@ -34,11 +43,54 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
       headers: { ...cors, 'content-type': 'application/json; charset=utf-8' },
     });
 
+  /** Фаза 10: `?deep=1` — Supabase Auth відповідає, ключ OpenAI задано. */
+  async function deepHealth(): Promise<Response> {
+    const checks: Record<string, HealthCheck> = {};
+    try {
+      const r = await doFetch(`${deps.url.replace(/\/$/, '')}/auth/v1/health`, {
+        headers: { apikey: deps.anonKey },
+        signal: AbortSignal.timeout(5_000),
+      });
+      await r.body?.cancel();
+      checks.supabase = r.ok
+        ? { status: 'ok', detail: 'Auth відповідає' }
+        : { status: 'fail', detail: `Auth ${String(r.status)}` };
+    } catch {
+      checks.supabase = { status: 'fail', detail: 'Supabase недоступний' };
+    }
+    checks.ai = deps.provider
+      ? { status: 'ok', detail: 'ключ OpenAI задано' }
+      : { status: 'warn', detail: 'OPENAI_API_KEY не задано — порадник вимкнено' };
+    const statuses = Object.values(checks).map((c) => c.status);
+    return healthResponse(
+      {
+        status: statuses.includes('fail') ? 'fail' : statuses.includes('warn') ? 'degraded' : 'ok',
+        checks,
+        at: new Date().toISOString(),
+        ...(deps.release ? { release: deps.release } : {}),
+      },
+      cors,
+    );
+  }
+
   return async (req) => {
-    const path = new URL(req.url).pathname;
+    const id = correlationId(req);
+    const log = root.child({ correlation_id: id });
+    const res = await route(req, log);
+    res.headers.set('x-correlation-id', id);
+    if (res.status >= 500) log.warn('advisor response', { http_status: res.status });
+    await log.flush();
+    return res;
+  };
+
+  async function route(req: Request, log: Logger): Promise<Response> {
+    const url = new URL(req.url);
+    const path = url.pathname;
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method === 'GET' && path.endsWith('/healthz'))
-      return new Response('ok', { status: 200, headers: cors });
+      return url.searchParams.get('deep') === '1'
+        ? deepHealth()
+        : new Response('ok', { status: 200, headers: cors });
     if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
 
     const jwt = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') ?? '')?.[1];
@@ -65,6 +117,27 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
       const services = createFinanceServices(createSupabaseFinanceRepository(client));
       const household = (await services.households.list()).find((h) => h.id === householdId);
       if (!household) return json(403, { error: 'forbidden' });
+      // Фаза 10 (рішення 64): питання порадника — AI-запит у спільному ліміті частоти household.
+      if (deps.provider) {
+        const rate = await services.households.consumeRate(household.id, 'ai');
+        if (!rate.allowed) {
+          log.info('advisor rate limited', {
+            household_id: household.id,
+            retry_after_sec: rate.retryAfterSec,
+          });
+          return new Response(
+            JSON.stringify({ error: 'rate_limited', retryAfterSec: rate.retryAfterSec }),
+            {
+              status: 429,
+              headers: {
+                ...cors,
+                'content-type': 'application/json; charset=utf-8',
+                'retry-after': String(rate.retryAfterSec),
+              },
+            },
+          );
+        }
+      }
       const calls = createSupabaseLlmCallStore(client);
       const turn = await askAdvisor(
         {
@@ -83,10 +156,10 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
       );
       return json(200, turn);
     } catch (error) {
-      log.error('advisor failed', error);
+      log.error('advisor failed', error, { route: 'advisor' });
       return json(500, { error: 'internal' });
     }
-  };
+  }
 }
 
 /** Edge Function: env від платформи (SUPABASE_URL, SUPABASE_ANON_KEY) + секрети OPENAI_*. */
@@ -102,11 +175,15 @@ export function createAdvisorEdgeHandler(env: Env): (req: Request) => Promise<Re
         return new Response(`misconfigured: ${variable}`, { status: 500 });
       }
       const allowedOrigin = env('CRAB_WEB_ORIGIN');
+      const release = env('CRAB_RELEASE');
+      const log = loggerFromEnv(env, 'advisor');
       handler = createAdvisorApi({
         url,
         anonKey,
-        provider: aiFromEnv(env),
+        provider: aiFromEnv(env, log),
+        log,
         ...(allowedOrigin ? { allowedOrigin } : {}),
+        ...(release ? { release } : {}),
       });
     }
     return handler(req);

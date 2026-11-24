@@ -1,3 +1,4 @@
+import type { RateBucket, RateLimitResult } from './rate-limits.js';
 import type {
   AdvisorAction,
   AdvisorActionStatus,
@@ -153,6 +154,8 @@ export interface FinanceRepository {
   // AI (фаза 6): денний ліміт витрат household
   aiUsageToday(householdId: string): Promise<AiUsageToday>;
   setAiDailyLimit(householdId: string, limitUsd: number): Promise<void>;
+  /** Фаза 10: врахувати подію в ліміті частоти household (фіксоване вікно, атомарно в БД). */
+  consumeRateLimit(householdId: string, bucket: RateBucket): Promise<RateLimitResult>;
 
   // budgets
   listBudgets(householdId: string): Promise<Budget[]>;

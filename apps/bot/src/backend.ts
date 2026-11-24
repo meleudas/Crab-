@@ -12,6 +12,7 @@ import {
   createMemoryRepository,
   instantToISO,
   now,
+  scrubText,
 } from '@crab/core';
 import { type DraftStore, createMemoryDraftStore } from './drafts.js';
 
@@ -61,7 +62,32 @@ export interface BudgetCheckJob {
 }
 
 /** Задачі фази 7 у private.jobs. */
-export type PlanningJobKind = 'recurring_due' | 'price_check' | 'weekly_digest' | 'monthly_digest';
+export type PlanningJobKind =
+  | 'recurring_due'
+  | 'price_check'
+  | 'weekly_digest'
+  | 'monthly_digest'
+  /** Фаза 10: витрати на AI перетнули поріг денного ліміту → власнику. */
+  | 'ai_cost_alert';
+
+/** Фаза 10: факти для глибокої перевірки здоровʼя (public.ops_health). */
+export interface OpsHealth {
+  readonly db: 'ok';
+  readonly at: string;
+  readonly jobs: {
+    readonly pending: number;
+    readonly overdue: number;
+    readonly stale_running: number;
+    readonly failed_24h: number;
+    readonly oldest_overdue_sec: number;
+  };
+  readonly last_backup: {
+    readonly at: string;
+    readonly age_hours: number;
+    readonly bytes: number | null;
+  } | null;
+  readonly cron: readonly { readonly name: string; readonly active: boolean }[] | null;
+}
 
 export interface QueueJob {
   readonly id: string;
@@ -122,6 +148,10 @@ export interface BotBackend {
   recurringReminder(occurrenceId: string): Promise<RecurringReminder | null>;
   /** Учасники з Telegram і увімкненим дайджестом. */
   digestRecipients(householdId: string): Promise<BudgetRecipient[]>;
+  /** Фаза 10: власник household з активним Telegram (алерти витрат на AI). */
+  ownerRecipients(householdId: string): Promise<BudgetRecipient[]>;
+  /** Фаза 10: стан черги, бекапу й cron (service_role). */
+  health(): Promise<OpsHealth>;
 }
 
 /**
@@ -223,6 +253,43 @@ export function createMemoryBotBackend(
     corrected: boolean | null;
   })[] = [];
   const alertKeys = new Set<string>();
+  /** Як private.tg_llm_calls_cost_alert: найвищий новий поріг → задача, нижчі лише позначаються. */
+  const costKeys = new Set<string>();
+  const costAlert = (
+    householdId: string,
+    before: number,
+    after: number,
+    limit: number,
+    localDate: LocalDate,
+  ) => {
+    if (limit <= 0 || after <= before) return;
+    let sent = false;
+    for (const t of [100, 80, 50]) {
+      if (after < (limit * t) / 100) continue;
+      const key = `${householdId}|${localDate}|${String(t)}`;
+      if (!costKeys.has(key) && !sent)
+        enqueue(
+          'ai_cost_alert',
+          householdId,
+          {
+            local_date: localDate,
+            threshold: t,
+            spent_usd: Math.round(after * 10000) / 10000,
+            limit_usd: limit,
+          },
+          `ai_cost_alert:${key}`,
+        );
+      costKeys.add(key);
+      sent = true;
+    }
+  };
+  let opsHealth: OpsHealth = {
+    db: 'ok',
+    at: instantToISO((options.clock ?? now)()),
+    jobs: { pending: 0, overdue: 0, stale_running: 0, failed_24h: 0, oldest_overdue_sec: 0 },
+    last_backup: null,
+    cron: null,
+  };
   const priceKeys = new Set<string>();
   const alerts: { budgetId: string; month: LocalDate; level: AlertLevel; localDate: LocalDate }[] =
     [];
@@ -232,14 +299,30 @@ export function createMemoryBotBackend(
     services,
     drafts,
     llmCalls: {
-      record(householdId, calls) {
-        const ids = calls.map((c) => {
+      async record(householdId, calls) {
+        const ids: string[] = [];
+        for (const c of calls) {
           const id = String(llmCalls.length + 1);
-          llmCalls.push({ ...c, id, householdId, accepted: null, corrected: null });
+          llmCalls.push({
+            ...c,
+            id,
+            householdId,
+            accepted: null,
+            corrected: null,
+            error: scrubText(c.error ?? '') || null,
+          });
+          const before = await repo.aiUsageToday(householdId);
           repo.recordAiCost(householdId, c.costUsd);
-          return id;
-        });
-        return Promise.resolve(ids);
+          costAlert(
+            householdId,
+            before.spentUsd,
+            before.spentUsd + c.costUsd,
+            before.limitUsd,
+            before.localDate,
+          );
+          ids.push(id);
+        }
+        return ids;
       },
       resolve(ids, outcome) {
         for (const c of llmCalls) if (ids.includes(c.id)) Object.assign(c, outcome);
@@ -386,6 +469,14 @@ export function createMemoryBotBackend(
         .filter(([, u]) => u === userId)
         .map(([chatId]) => ({ userId, chatId }));
     },
+    // у памʼяті один користувач — він і створив household (owner)
+    ownerRecipients: () =>
+      Promise.resolve(
+        [...links.entries()]
+          .filter(([, u]) => u === userId)
+          .map(([chatId]) => ({ userId, chatId })),
+      ),
+    health: () => Promise.resolve(opsHealth),
   };
   /** Тестовий хелпер: як private.enqueue_weekly_digests у неділю ввечері. */
   const enqueueDigest = (householdId: string, weekStart: LocalDate) => {
@@ -416,5 +507,9 @@ export function createMemoryBotBackend(
     enqueueMonthlyDigest,
     llmCalls,
     alerts,
+    /** Тестовий хелпер: що поверне ops_health. */
+    setHealth: (h: OpsHealth) => {
+      opsHealth = h;
+    },
   };
 }

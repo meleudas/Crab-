@@ -58,3 +58,12 @@ Deno.test('без обовʼязкової змінної → 500 misconfigured'
   assertEquals(res.status, 500);
   assertEquals(await res.text(), 'misconfigured: TELEGRAM_BOT_TOKEN');
 });
+
+Deno.test('фаза 10: /healthz?deep=1 без БД → 503 JSON (для uptime-монітора)', async () => {
+  const handle = createEdgeHandler((n) => env[n]);
+  const res = await handle(new Request('http://edge/telegram-bot/healthz?deep=1'));
+  assertEquals(res.status, 503);
+  const body = await res.json();
+  assertEquals(body.status, 'fail');
+  assertEquals(body.checks.db.status, 'fail');
+});

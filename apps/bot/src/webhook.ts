@@ -1,4 +1,7 @@
+import type { OpsHealth } from './backend.js';
 import type { Bot } from './bot.js';
+import { evaluateHealth, healthResponse } from './health.js';
+import { type Logger, correlationId, createLogger } from './observability.js';
 import type { TgUpdate } from './telegram.js';
 
 const MAX_BODY = 1_000_000;
@@ -17,7 +20,10 @@ export interface WebhookOptions {
   readonly secret: string;
   /** Секрет для «розбуди нотифікатор» (cron → POST …/notify, заголовок X-Crab-Notifier-Secret). */
   readonly notifierSecret?: string;
-  readonly logger?: { error(message: string, error: unknown): void };
+  /** Фаза 10: структурований логер (JSON + Sentry); без нього — console. */
+  readonly logger?: Logger;
+  /** Для `/healthz?deep=1`: чи задано ключ OpenAI, версія релізу. */
+  readonly health?: { aiConfigured?: boolean; release?: string };
 }
 
 const json = (status: number, body: unknown) =>
@@ -33,19 +39,42 @@ const json = (status: number, body: unknown) =>
  * - `GET …/healthz`.
  */
 export function createRequestHandler(bot: Bot, options: WebhookOptions) {
-  const log = options.logger ?? {
-    error: (m: string, e: unknown) => {
-      console.error(m, e);
-    },
-  };
+  const root = options.logger ?? createLogger({ fields: { component: 'telegram-bot' } });
   return async (req: Request): Promise<Response> => {
-    const path = new URL(req.url).pathname.replace(/\/+$/, '');
-    if (req.method === 'GET' && path.endsWith('/healthz')) return new Response('ok');
+    const started = Date.now();
+    const log = root.child({ correlation_id: correlationId(req) });
+    const res = await route(req, log);
+    if (res.status >= 500 || !new URL(req.url).pathname.endsWith('/healthz'))
+      log.info('request', {
+        route: new URL(req.url).pathname.replace(/^.*\/(telegram\/webhook|notify|healthz)$/, '$1'),
+        method: req.method,
+        http_status: res.status,
+        duration_ms: Date.now() - started,
+      });
+    await log.flush();
+    return res;
+  };
+
+  async function route(req: Request, log: Logger): Promise<Response> {
+    const url = new URL(req.url);
+    const path = url.pathname.replace(/\/+$/, '');
+    if (req.method === 'GET' && path.endsWith('/healthz')) {
+      if (url.searchParams.get('deep') !== '1') return new Response('ok');
+      let facts: OpsHealth | Error;
+      try {
+        facts = await bot.backend.health();
+      } catch (error) {
+        log.error('health check failed', error, { route: 'healthz' });
+        facts = error instanceof Error ? error : new Error(String(error));
+      }
+      return healthResponse(evaluateHealth(facts, options.health ?? {}));
+    }
     if (req.method === 'POST' && path.endsWith('/notify')) {
       const header = req.headers.get('x-crab-notifier-secret');
       if (!options.notifierSecret || !header || !sameSecret(header, options.notifierSecret))
         return new Response(null, { status: 401 });
       const result = await bot.notifier.drain(20, { schedules: true });
+      log.info('notify', { route: 'notify', jobs: result.jobs, sent: result.sent });
       return json(200, result);
     }
     if (req.method !== 'POST' || !path.endsWith('/telegram/webhook'))
@@ -65,9 +94,9 @@ export function createRequestHandler(bot: Bot, options: WebhookOptions) {
       await bot.handleUpdate(update);
     } catch (error) {
       // handleUpdate сам звільняє апдейт для повтору; 500 → Telegram повторить доставку
-      log.error('webhook update failed', error);
+      log.error('webhook update failed', error, { update_id: update.update_id });
       return new Response(null, { status: 500 });
     }
     return json(200, {});
-  };
+  }
 }

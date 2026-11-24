@@ -4,6 +4,7 @@ import {
   assertCurrencyCode,
   createFinanceServices,
   money,
+  scrubText,
 } from '@crab/core';
 import {
   type CrabSupabaseClient,
@@ -11,7 +12,7 @@ import {
   mapPostgrestError,
 } from '@crab/supabase';
 import { createClient } from '@supabase/supabase-js';
-import type { AlertStore, BotBackend, LlmCallStore } from './backend.js';
+import type { AlertStore, BotBackend, LlmCallStore, OpsHealth } from './backend.js';
 import type {
   Draft,
   DraftAwaiting,
@@ -195,7 +196,8 @@ export function createSupabaseLlmCallStore(client: CrabSupabaseClient): LlmCallS
             model: c.model,
             prompt_version: c.promptVersion,
             status: c.status,
-            error: c.error,
+            // фаза 10 (рішення 69): у журналі AI — без сум і назв
+            error: c.error === null ? null : scrubText(c.error).slice(0, 500),
             input_tokens: c.inputTokens,
             output_tokens: c.outputTokens,
             audio_seconds: c.audioSeconds,
@@ -364,6 +366,18 @@ export function createSupabaseBotBackend(config: SupabaseBotConfig): BotBackend 
       });
       check(error);
       return (data ?? []).map((r) => ({ userId: r.user_id, chatId: r.telegram_user_id }));
+    },
+    async ownerRecipients(householdId) {
+      const { data, error } = await service.rpc('bot_owner_recipients', {
+        p_household_id: householdId,
+      });
+      check(error);
+      return (data ?? []).map((r) => ({ userId: r.user_id, chatId: r.telegram_user_id }));
+    },
+    async health() {
+      const { data, error } = await service.rpc('ops_health');
+      check(error);
+      return data as unknown as OpsHealth;
     },
   };
 }

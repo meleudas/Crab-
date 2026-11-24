@@ -8,8 +8,8 @@ export function createEdgeHandler(env: Env): (req: Request) => Promise<Response>
   return async (req) => {
     if (!handler) {
       try {
-        const { bot } = botFromEnv(env);
-        handler = createRequestHandler(bot, webhookOptionsFromEnv(env));
+        const { bot, logger } = botFromEnv(env);
+        handler = createRequestHandler(bot, webhookOptionsFromEnv(env, logger));
       } catch (error) {
         if (error instanceof MissingEnvError) {
           console.error(error.message);

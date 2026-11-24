@@ -276,3 +276,26 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 - `services.advisor`: `history`, `record`, `clearHistory`, `pending`, `proposeBudget`, `proposeGoal`, `confirm`, `cancel`; порт — `listAdvisorMessages`, `addAdvisorMessage`, `clearAdvisorMessages`, `createAdvisorAction`, `getAdvisorAction`, `listAdvisorActions`, `transitionAdvisorAction(from, to)`.
 - `services.digest.monthly({ householdId, monthKey? })` — за замовчуванням щойно завершений бюджетний місяць; усе з `analytics.dashboard`, `budgets.overview`, `goals.overview` (власної арифметики над транзакціями немає).
 - `@crab/ai`: `runAdvisor` (цикл модель ↔ інструменти, до 5 раундів), `checkGrounding` (числа й дати відповіді проти результатів інструментів), `askAdvisor` (історія, ліміт, журнал, збереження), `digestComment`, `scriptedAdvisorReply` (фейкова модель), `evaluateAdvisor` (20 питань).
+
+## Фаза 10: ліміти частоти, алерти вартості AI, бекапи, здоровʼя
+
+Міграція `20261125050000_phase10_hardening.sql`. Схема `private` не опублікована в API.
+
+### Ліміти частоти
+
+- `private.rate_limit_counters (household_id, bucket, window_start, hits)` — фіксовані вікна; правила в `private.rate_limit_rule(bucket)`: `bot` 60 / 300 с, `ai` 60 / 3600 с (дзеркало `RATE_LIMITS` у `@crab/core`).
+- `public.consume_rate_limit(household_id, bucket) → (allowed, hits, max_hits, retry_after_sec)` — `security definer`; учасник household (будь-хто з учасників) або `service_role`, інакше `P0002`; невідомий кошик — `22023`; anon не має `execute`. Лічильник спільний для household.
+- Порт ядра: `consumeRateLimit`, сервіс — `households.consumeRate(householdId, bucket)`.
+
+### Алерти вартості AI
+
+- Тригер `llm_calls_cost_alert` (`after insert` на `llm_calls`) → `private.tg_llm_calls_cost_alert`: сума `cost_usd` household за локальний день проти `ai_daily_limit_usd`. Пороги 50 / 80 / 100% фіксуються в `private.ai_cost_alerts (household_id, local_date, threshold)`; у чергу (`private.jobs.kind` += `ai_cost_alert`, payload `local_date, threshold, spent_usd, limit_usd`, dedupe `ai_cost_alert:<hid>:<дата>:<поріг>`) іде лише найвищий новий поріг. Ліміт 0 і видалений household — без алертів.
+- `public.bot_owner_recipients(household_id)` (`service_role`) — Telegram власника(ів) household для алерту.
+- `llm_calls.error` записується вже замаскованим (`scrubText`, ≤ 500 символів).
+
+### Бекапи й здоровʼя
+
+- Бакет Storage `backups` — приватний, без політик (лише `service_role`).
+- `private.backup_runs (object_path, bytes, status 'ok' | 'error', error, created_at)` і `public.ops_record_backup(object_path, bytes, status = 'ok', error = null)` (`service_role`).
+- `public.ops_health() → jsonb` (`service_role`): `db`, `at`, `jobs {pending, overdue (> 15 хв), stale_running (> 10 хв), failed_24h, oldest_overdue_sec}`, `last_backup {at, age_hours, bytes} | null`, `cron [{name, active}] | null`.
+- `private.purge_ops()` щодня (pg_cron `purge-ops`, 03:53 UTC): вікна лімітів старші за добу, позначки алертів вартості старші 90 днів, журнал бекапів старший 180 днів.

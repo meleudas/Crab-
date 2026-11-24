@@ -108,7 +108,7 @@ describe('AI-розбір тексту (фаза 5)', () => {
     expect(card?.text).toContain('1 250 грн');
     await h.click('✅ Зберегти');
     expect(h.mem.repo.transactions).toHaveLength(1);
-    expect(h.mem.llmCalls.map((c) => c.status)).toEqual(['error', 'error']);
+    expect(h.mem.llmCalls.map((c) => c.status)).toEqual(['error']);
   });
 
   it('скасування → llm_calls.accepted = false; виправлення → corrected = true', async () => {

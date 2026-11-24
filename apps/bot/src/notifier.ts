@@ -225,6 +225,7 @@ export function createBudgetNotifier(deps: NotifierDeps) {
       'price_check',
       'weekly_digest',
       'monthly_digest',
+      'ai_cost_alert',
     ] as const) {
       const jobs = await deps.backend.claimJobs(kind, limit);
       count += jobs.length;

@@ -1,0 +1,53 @@
+name: Nightly backup
+
+# Фаза 10: власний нічний бекап (pg_dump через `supabase db dump`) у приватний бакет Storage
+# `backups`. Без секретів job завершується з попередженням (нічого не падає на форках/до запуску).
+# Секрети репозиторію: SUPABASE_DB_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
+# опційно BACKUP_PASSPHRASE, BACKUP_HEARTBEAT_URL; змінна BACKUP_RETENTION_DAYS (типово 14).
+on:
+  schedule:
+    - cron: '30 0 * * *' # 00:30 UTC = 02:30 за Києвом (зимовий час)
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      BACKUP_HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+      BACKUP_RETENTION_DAYS: ${{ vars.BACKUP_RETENTION_DAYS }}
+    steps:
+      - name: Check secrets
+        id: secrets
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::warning::Бекап пропущено: не задано SUPABASE_DB_URL / SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY (docs/OPERATIONS.md)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.secrets.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Dump → encrypt → upload → retention
+        if: steps.secrets.outputs.ready == 'true'
+        run: ops/backup/backup.sh

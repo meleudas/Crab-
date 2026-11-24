@@ -379,7 +379,9 @@ export async function parseEntryWithAi(
         latencyMs: Math.max(0, Math.round(clock() - started)),
       });
       lastFailure = 'provider_error';
-      if (kind === 'auth' || kind === 'bad_request') break; // повтор не допоможе
+      // Фаза 10: тимчасові збої вже повторила обгортка withRetry (з бюджетом часу); тут повторюємо
+      // лише невалідну відповідь моделі, а збій провайдера → одразу правила.
+      break;
     }
   }
   return viaRules(lastFailure);
