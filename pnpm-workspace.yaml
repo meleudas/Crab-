@@ -1,0 +1,7 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# pnpm 10 blocks install scripts by default; the Supabase CLI needs its postinstall to fetch its binary.
+onlyBuiltDependencies:
+  - supabase
