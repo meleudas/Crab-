@@ -8,3 +8,4 @@ export {
   type ParsedTransactionEntry,
   type ParsedTransferEntry,
 } from './parse-entry.js';
+export { matchCategoryRule, rulePattern, ruleSubject } from './rules.js';

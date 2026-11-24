@@ -1,5 +1,6 @@
+import { rulePattern } from '../entry/rules.js';
 import { ValidationError, NotFoundError } from './errors.js';
-import type { Category, CategoryKind } from './model.js';
+import type { Category, CategoryKind, CategoryRule } from './model.js';
 import type { FinanceRepository } from './ports.js';
 
 export interface CategoryNode extends Category {
@@ -105,6 +106,25 @@ export function createCategoryService(repo: FinanceRepository) {
     },
 
     restore: (category: Category) => repo.updateCategory(category.id, { archived: false }),
+
+    /** Мої правила «слово → категорія» (фаза 5, навчання на виправленнях). */
+    rules: (householdId: string): Promise<CategoryRule[]> => repo.listCategoryRules(householdId),
+
+    /** Запам'ятати виправлення: subject — слово/merchant, categoryId — вибрана категорія. */
+    async learnRule(
+      householdId: string,
+      subject: string,
+      categoryId: string,
+    ): Promise<CategoryRule> {
+      const pattern = rulePattern(subject);
+      if (!pattern) throw new ValidationError('pattern', 'required');
+      const category = (await repo.listCategories(householdId)).find((c) => c.id === categoryId);
+      if (!category || category.archived) throw new ValidationError('categoryId', 'not_found');
+      return repo.learnCategoryRule(householdId, pattern, categoryId);
+    },
+
+    deleteRule: (ruleId: string) => repo.deleteCategoryRule(ruleId),
+    touchRule: (ruleId: string) => repo.touchCategoryRule(ruleId),
   };
 }
 

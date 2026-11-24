@@ -5,6 +5,7 @@ import type {
   Budget,
   BudgetStatusRow,
   MemberSettings,
+  CategoryRule,
   TelegramLink,
   FxRateSource,
   Transfer,
@@ -38,6 +39,8 @@ export interface FinanceRepository {
   /** Мої роль, ім'я і рахунок бота в household. */
   memberSettings(householdId: string): Promise<MemberSettings>;
   setDefaultAccount(householdId: string, accountId: string | null): Promise<void>;
+  /** Увімкнути/вимкнути мої алерти бюджетів у Telegram. */
+  setBudgetNotifications(householdId: string, enabled: boolean): Promise<void>;
 
   // telegram (прив'язка робиться з web, використовує бот)
   createTelegramLinkToken(householdId: string): Promise<{ token: string; expiresAt: string }>;
@@ -56,6 +59,17 @@ export interface FinanceRepository {
   listCategories(householdId: string): Promise<Category[]>;
   createCategory(input: NewCategoryRecord): Promise<Category>;
   updateCategory(id: string, patch: CategoryPatchRecord): Promise<Category>;
+  /** Мої правила «слово → категорія» (бачу лише свої). */
+  listCategoryRules(householdId: string): Promise<CategoryRule[]>;
+  /** Створити або переписати правило для pattern. */
+  learnCategoryRule(
+    householdId: string,
+    pattern: string,
+    categoryId: string,
+  ): Promise<CategoryRule>;
+  deleteCategoryRule(id: string): Promise<void>;
+  /** Правило спрацювало (hits + 1). */
+  touchCategoryRule(id: string): Promise<void>;
 
   // transactions
   getTransaction(id: string): Promise<Transaction | null>;

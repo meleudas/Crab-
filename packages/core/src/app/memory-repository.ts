@@ -11,6 +11,7 @@ import type {
   Budget,
   BudgetState,
   Category,
+  CategoryRule,
   Household,
   Member,
   PeriodTotalRow,
@@ -34,6 +35,8 @@ export function createMemoryRepository(
   seed: {
     userId?: string;
     fxRates?: Record<string, string>; // 'USD/UAH' → '41.2345'
+    /** Аналог тригера transactions_budget_check: витрата створена/змінена/відновлена. */
+    onExpenseChange?: (householdId: string, localDate: LocalDate) => void;
   } = {},
 ): FinanceRepository & {
   households: Household[];
@@ -43,6 +46,7 @@ export function createMemoryRepository(
   transfers: Transfer[];
   budgets: Budget[];
   budgetLimits: { budgetId: string; month: LocalDate; amountMinor: bigint }[];
+  categoryRules: CategoryRule[];
   linkTelegram(token: string, username: string | null): void;
 } {
   const userId = seed.userId ?? 'user-1';
@@ -63,6 +67,12 @@ export function createMemoryRepository(
     undoOf?: { kind: 'transaction'; state: Transaction } | { kind: 'transfer'; state: Transfer };
   }[] = [];
   const defaultAccounts = new Map<string, string | null>();
+  const budgetAlertsOff = new Set<string>();
+  const categoryRules: CategoryRule[] = [];
+  const notifyExpense = (t: Transaction) => {
+    if (t.type === 'expense' && t.deletedAt === null)
+      seed.onExpenseChange?.(t.householdId, t.localDate);
+  };
   const telegramTokens = new Map<string, { householdId: string; expiresAt: string }>();
   let telegramLink: { id: string; username: string | null; linkedAt: string } | null = null;
   const history = new Map<string, Transaction[]>(); // стан ДО кожної дії (для undo)
@@ -93,6 +103,7 @@ export function createMemoryRepository(
     history.set(tx.id, list);
     transactions[transactions.indexOf(tx)] = next;
     actions.push({ entityType: 'transaction', entityId: tx.id });
+    notifyExpense(next);
     return next;
   }
 
@@ -162,6 +173,7 @@ export function createMemoryRepository(
         role: h.role,
         displayName: me?.displayName ?? '',
         defaultAccountId: defaultAccounts.get(hid) ?? null,
+        budgetAlerts: !budgetAlertsOff.has(hid),
       });
     },
     setDefaultAccount(hid, accountId) {
@@ -173,6 +185,12 @@ export function createMemoryRepository(
         throw new NotFoundError('Account not found');
       }
       defaultAccounts.set(hid, accountId);
+      return Promise.resolve();
+    },
+    setBudgetNotifications(hid, enabled) {
+      household(hid);
+      if (enabled) budgetAlertsOff.delete(hid);
+      else budgetAlertsOff.add(hid);
       return Promise.resolve();
     },
     createTelegramLinkToken(hid) {
@@ -291,6 +309,36 @@ export function createMemoryRepository(
       return Promise.resolve(next);
     },
 
+    listCategoryRules: (hid) => Promise.resolve(categoryRules.filter((r) => r.householdId === hid)),
+    learnCategoryRule(hid, pattern, categoryId) {
+      household(hid);
+      if (!categories.some((c) => c.id === categoryId && c.householdId === hid && !c.archived)) {
+        throw new NotFoundError('Category not found');
+      }
+      const existing = categoryRules.find((r) => r.householdId === hid && r.pattern === pattern);
+      const rule: CategoryRule = {
+        id: existing?.id ?? id('rule'),
+        householdId: hid,
+        pattern,
+        categoryId,
+        hits: existing?.hits ?? 0,
+        updatedAt: new Date(Date.now() + seq).toISOString(),
+      };
+      if (existing) categoryRules[categoryRules.indexOf(existing)] = rule;
+      else categoryRules.push(rule);
+      return Promise.resolve(rule);
+    },
+    deleteCategoryRule(rid) {
+      const i = categoryRules.findIndex((r) => r.id === rid);
+      if (i >= 0) categoryRules.splice(i, 1);
+      return Promise.resolve();
+    },
+    touchCategoryRule(rid) {
+      const r = categoryRules.find((x) => x.id === rid);
+      if (r) categoryRules[categoryRules.indexOf(r)] = { ...r, hits: r.hits + 1 };
+      return Promise.resolve();
+    },
+
     getTransaction: (tid) => Promise.resolve(transactions.find((t) => t.id === tid) ?? null),
     listTransactions(filter) {
       return Promise.resolve(
@@ -346,6 +394,7 @@ export function createMemoryRepository(
       if (input.idempotencyKey) dupKeys.set(t.id, input.idempotencyKey);
       history.set(t.id, []);
       actions.push({ entityType: 'transaction', entityId: t.id });
+      notifyExpense(t);
       return Promise.resolve(t);
     },
     updateTransaction(tid, patch: TransactionPatchRecord) {
@@ -392,6 +441,7 @@ export function createMemoryRepository(
       const prev = list.pop();
       if (prev) {
         transactions[transactions.indexOf(t)] = prev;
+        notifyExpense(prev);
         return Promise.resolve(prev);
       }
       if (t.deletedAt !== null) throw new ConflictError('Nothing to undo');
@@ -415,8 +465,10 @@ export function createMemoryRepository(
         const i = transactions.findIndex((t) => t.id === entityId);
         const before = transactions[i];
         if (!before) throw new NotFoundError('Nothing to undo');
-        if (last.undoOf?.kind === 'transaction') transactions[i] = last.undoOf.state;
-        else await repo.undoTransaction(entityId);
+        if (last.undoOf?.kind === 'transaction') {
+          transactions[i] = last.undoOf.state;
+          notifyExpense(last.undoOf.state);
+        } else await repo.undoTransaction(entityId);
         actions.push({ entityType, entityId, undoOf: { kind: 'transaction', state: before } });
       } else {
         const i = transfers.findIndex((t) => t.id === entityId);
@@ -676,6 +728,7 @@ export function createMemoryRepository(
     transfers,
     budgets,
     budgetLimits,
+    categoryRules,
     /** Тестовий хелпер: імітує споживання токена ботом. */
     linkTelegram(token: string, username: string | null) {
       if (!telegramTokens.delete(token)) throw new NotFoundError('Link token is invalid');

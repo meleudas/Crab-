@@ -85,6 +85,10 @@ export function createHouseholdService(repo: FinanceRepository) {
       await repo.setDefaultAccount(householdId, accountId);
     },
 
+    /** Алерти бюджетів у Telegram для мене в цьому household. */
+    setBudgetNotifications: (householdId: string, enabled: boolean) =>
+      repo.setBudgetNotifications(householdId, enabled),
+
     async acceptInvite(token: string, displayName: string): Promise<string> {
       const t = token.trim();
       if (!/^[0-9a-f]{32,64}$/i.test(t)) throw new ValidationError('token', 'invalid');
