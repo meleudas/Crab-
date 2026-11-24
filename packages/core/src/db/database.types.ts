@@ -1,0 +1,843 @@
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+
+export type Database = {
+  public: {
+    Tables: {
+      accounts: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          currency: string;
+          deleted_at: string | null;
+          household_id: string;
+          id: string;
+          is_active: boolean;
+          name: string;
+          opening_balance_minor: number;
+          sort_order: number;
+          type: Database['public']['Enums']['account_type'];
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          currency: string;
+          deleted_at?: string | null;
+          household_id: string;
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          opening_balance_minor?: number;
+          sort_order?: number;
+          type: Database['public']['Enums']['account_type'];
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          currency?: string;
+          deleted_at?: string | null;
+          household_id?: string;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          opening_balance_minor?: number;
+          sort_order?: number;
+          type?: Database['public']['Enums']['account_type'];
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'accounts_currency_fkey';
+            columns: ['currency'];
+            isOneToOne: false;
+            referencedRelation: 'currencies';
+            referencedColumns: ['code'];
+          },
+          {
+            foreignKeyName: 'accounts_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      audit_log: {
+        Row: {
+          action: string;
+          actor_user_id: string | null;
+          after: Json | null;
+          before: Json | null;
+          channel: Database['public']['Enums']['audit_channel'];
+          created_at: string;
+          entity_id: string;
+          entity_type: string;
+          household_id: string;
+          id: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          action: string;
+          actor_user_id?: string | null;
+          after?: Json | null;
+          before?: Json | null;
+          channel: Database['public']['Enums']['audit_channel'];
+          created_at?: string;
+          entity_id: string;
+          entity_type: string;
+          household_id: string;
+          id?: never;
+        };
+        Update: {
+          action?: string;
+          actor_user_id?: string | null;
+          after?: Json | null;
+          before?: Json | null;
+          channel?: Database['public']['Enums']['audit_channel'];
+          created_at?: string;
+          entity_id?: string;
+          entity_type?: string;
+          household_id?: string;
+          id?: never;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'audit_log_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      categories: {
+        Row: {
+          created_at: string;
+          deleted_at: string | null;
+          household_id: string;
+          icon: string | null;
+          id: string;
+          is_system: boolean;
+          kind: Database['public']['Enums']['category_kind'];
+          name: string;
+          parent_id: string | null;
+          sort_order: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          deleted_at?: string | null;
+          household_id: string;
+          icon?: string | null;
+          id?: string;
+          is_system?: boolean;
+          kind?: Database['public']['Enums']['category_kind'];
+          name: string;
+          parent_id?: string | null;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          deleted_at?: string | null;
+          household_id?: string;
+          icon?: string | null;
+          id?: string;
+          is_system?: boolean;
+          kind?: Database['public']['Enums']['category_kind'];
+          name?: string;
+          parent_id?: string | null;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'categories_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'categories_household_id_parent_id_fkey';
+            columns: ['household_id', 'parent_id'];
+            isOneToOne: false;
+            referencedRelation: 'categories';
+            referencedColumns: ['household_id', 'id'];
+          },
+        ];
+      };
+      currencies: {
+        Row: {
+          code: string;
+          minor_units: number;
+          name_uk: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          code: string;
+          minor_units: number;
+          name_uk: string;
+        };
+        Update: {
+          code?: string;
+          minor_units?: number;
+          name_uk?: string;
+        };
+        Relationships: [];
+      };
+      fx_rates: {
+        Row: {
+          base_currency: string;
+          created_at: string;
+          created_by: string | null;
+          household_id: string | null;
+          id: string;
+          quote_currency: string;
+          rate: number;
+          rate_date: string;
+          source: Database['public']['Enums']['fx_rate_source'];
+        };
+        ComputedFields: never;
+        Insert: {
+          base_currency: string;
+          created_at?: string;
+          created_by?: string | null;
+          household_id?: string | null;
+          id?: string;
+          quote_currency: string;
+          rate: number;
+          rate_date: string;
+          source: Database['public']['Enums']['fx_rate_source'];
+        };
+        Update: {
+          base_currency?: string;
+          created_at?: string;
+          created_by?: string | null;
+          household_id?: string | null;
+          id?: string;
+          quote_currency?: string;
+          rate?: number;
+          rate_date?: string;
+          source?: Database['public']['Enums']['fx_rate_source'];
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'fx_rates_base_currency_fkey';
+            columns: ['base_currency'];
+            isOneToOne: false;
+            referencedRelation: 'currencies';
+            referencedColumns: ['code'];
+          },
+          {
+            foreignKeyName: 'fx_rates_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fx_rates_quote_currency_fkey';
+            columns: ['quote_currency'];
+            isOneToOne: false;
+            referencedRelation: 'currencies';
+            referencedColumns: ['code'];
+          },
+        ];
+      };
+      household_invites: {
+        Row: {
+          accepted_at: string | null;
+          accepted_by: string | null;
+          created_at: string;
+          created_by: string;
+          expires_at: string;
+          household_id: string;
+          id: string;
+          revoked_at: string | null;
+          role: Database['public']['Enums']['household_role'];
+          token_hash: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          accepted_at?: string | null;
+          accepted_by?: string | null;
+          created_at?: string;
+          created_by: string;
+          expires_at?: string;
+          household_id: string;
+          id?: string;
+          revoked_at?: string | null;
+          role?: Database['public']['Enums']['household_role'];
+          token_hash: string;
+        };
+        Update: {
+          accepted_at?: string | null;
+          accepted_by?: string | null;
+          created_at?: string;
+          created_by?: string;
+          expires_at?: string;
+          household_id?: string;
+          id?: string;
+          revoked_at?: string | null;
+          role?: Database['public']['Enums']['household_role'];
+          token_hash?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'household_invites_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      households: {
+        Row: {
+          base_currency: string;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          id: string;
+          locale: string;
+          month_start_day: number;
+          name: string;
+          time_zone: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          base_currency?: string;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          id?: string;
+          locale?: string;
+          month_start_day?: number;
+          name: string;
+          time_zone?: string;
+          updated_at?: string;
+        };
+        Update: {
+          base_currency?: string;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          id?: string;
+          locale?: string;
+          month_start_day?: number;
+          name?: string;
+          time_zone?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'households_base_currency_fkey';
+            columns: ['base_currency'];
+            isOneToOne: false;
+            referencedRelation: 'currencies';
+            referencedColumns: ['code'];
+          },
+        ];
+      };
+      profiles: {
+        Row: {
+          created_at: string;
+          display_name: string;
+          household_id: string;
+          id: string;
+          role: Database['public']['Enums']['household_role'];
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          display_name: string;
+          household_id: string;
+          id?: string;
+          role?: Database['public']['Enums']['household_role'];
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          display_name?: string;
+          household_id?: string;
+          id?: string;
+          role?: Database['public']['Enums']['household_role'];
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'profiles_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      telegram_link_tokens: {
+        Row: {
+          created_at: string;
+          expires_at: string;
+          household_id: string;
+          token_hash: string;
+          used_at: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          expires_at?: string;
+          household_id: string;
+          token_hash: string;
+          used_at?: string | null;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          expires_at?: string;
+          household_id?: string;
+          token_hash?: string;
+          used_at?: string | null;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'telegram_link_tokens_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
+      telegram_links: {
+        Row: {
+          created_at: string;
+          household_id: string;
+          id: string;
+          revoked_at: string | null;
+          status: Database['public']['Enums']['telegram_link_status'];
+          telegram_user_id: number;
+          telegram_username: string | null;
+          updated_at: string;
+          user_id: string;
+          verified_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          household_id: string;
+          id?: string;
+          revoked_at?: string | null;
+          status?: Database['public']['Enums']['telegram_link_status'];
+          telegram_user_id: number;
+          telegram_username?: string | null;
+          updated_at?: string;
+          user_id: string;
+          verified_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          household_id?: string;
+          id?: string;
+          revoked_at?: string | null;
+          status?: Database['public']['Enums']['telegram_link_status'];
+          telegram_user_id?: number;
+          telegram_username?: string | null;
+          updated_at?: string;
+          user_id?: string;
+          verified_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'telegram_links_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
+      transactions: {
+        Row: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          deleted_at: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          is_shared: boolean;
+          local_date: string;
+          merchant: string | null;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id?: string | null;
+          created_at?: string;
+          currency: string;
+          deleted_at?: string | null;
+          fx_rate?: number | null;
+          fx_rate_date?: string | null;
+          fx_rate_source?: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id?: string;
+          idempotency_key?: string | null;
+          is_shared?: boolean;
+          local_date: string;
+          merchant?: string | null;
+          note?: string | null;
+          occurred_at?: string;
+          raw_input?: string | null;
+          source?: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          account_id?: string;
+          amount_minor?: number;
+          base_amount_minor?: number;
+          category_id?: string | null;
+          created_at?: string;
+          currency?: string;
+          deleted_at?: string | null;
+          fx_rate?: number | null;
+          fx_rate_date?: string | null;
+          fx_rate_source?: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id?: string;
+          id?: string;
+          idempotency_key?: string | null;
+          is_shared?: boolean;
+          local_date?: string;
+          merchant?: string | null;
+          note?: string | null;
+          occurred_at?: string;
+          raw_input?: string | null;
+          source?: Database['public']['Enums']['transaction_source'];
+          type?: Database['public']['Enums']['transaction_type'];
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'transactions_currency_fkey';
+            columns: ['currency'];
+            isOneToOne: false;
+            referencedRelation: 'currencies';
+            referencedColumns: ['code'];
+          },
+          {
+            foreignKeyName: 'transactions_household_id_account_id_fkey';
+            columns: ['household_id', 'account_id'];
+            isOneToOne: false;
+            referencedRelation: 'accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'transactions_household_id_category_id_fkey';
+            columns: ['household_id', 'category_id'];
+            isOneToOne: false;
+            referencedRelation: 'categories';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'transactions_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      transfers: {
+        Row: {
+          created_at: string;
+          deleted_at: string | null;
+          from_account_id: string;
+          from_amount_minor: number;
+          fx_rate: number | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          local_date: string;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          to_account_id: string;
+          to_amount_minor: number;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          deleted_at?: string | null;
+          from_account_id: string;
+          from_amount_minor: number;
+          fx_rate?: number | null;
+          fx_rate_source?: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id?: string;
+          idempotency_key?: string | null;
+          local_date: string;
+          note?: string | null;
+          occurred_at?: string;
+          raw_input?: string | null;
+          source?: Database['public']['Enums']['transaction_source'];
+          to_account_id: string;
+          to_amount_minor: number;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          deleted_at?: string | null;
+          from_account_id?: string;
+          from_amount_minor?: number;
+          fx_rate?: number | null;
+          fx_rate_source?: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id?: string;
+          id?: string;
+          idempotency_key?: string | null;
+          local_date?: string;
+          note?: string | null;
+          occurred_at?: string;
+          raw_input?: string | null;
+          source?: Database['public']['Enums']['transaction_source'];
+          to_account_id?: string;
+          to_amount_minor?: number;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'transfers_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'transfers_household_id_from_account_id_fkey';
+            columns: ['household_id', 'from_account_id'];
+            isOneToOne: false;
+            referencedRelation: 'accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'transfers_household_id_to_account_id_fkey';
+            columns: ['household_id', 'to_account_id'];
+            isOneToOne: false;
+            referencedRelation: 'accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+        ];
+      };
+    };
+    Views: {
+      [_ in never]: never;
+    };
+    Functions: {
+      accept_household_invite: {
+        Args: { p_display_name: string; p_token: string };
+        Returns: string;
+      };
+      account_balances: {
+        Args: { p_household_id: string };
+        Returns: {
+          account_id: string;
+          balance_minor: number;
+          currency: string;
+        }[];
+      };
+      consume_telegram_link_token: {
+        Args: { p_telegram_user_id: number; p_telegram_username?: string; p_token: string };
+        Returns: string;
+      };
+      create_household: {
+        Args: {
+          p_base_currency?: string;
+          p_display_name: string;
+          p_locale?: string;
+          p_month_start_day?: number;
+          p_name: string;
+          p_time_zone?: string;
+        };
+        Returns: string;
+      };
+      create_household_invite: {
+        Args: { p_household_id: string; p_ttl_hours?: number };
+        Returns: {
+          expires_at: string;
+          invite_id: string;
+          token: string;
+        }[];
+      };
+      create_telegram_link_token: {
+        Args: { p_household_id: string };
+        Returns: {
+          expires_at: string;
+          token: string;
+        }[];
+      };
+      revoke_household_invite: { Args: { p_invite_id: string }; Returns: undefined };
+    };
+    Enums: {
+      account_type: 'cash' | 'card' | 'bank' | 'savings' | 'debt';
+      audit_channel: 'web' | 'telegram' | 'assistant' | 'system';
+      category_kind: 'expense' | 'income';
+      fx_rate_source: 'nbu' | 'manual';
+      household_role: 'owner' | 'member';
+      telegram_link_status: 'active' | 'revoked';
+      transaction_source: 'manual' | 'telegram_text' | 'receipt' | 'import';
+      transaction_type: 'expense' | 'income';
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
+  };
+};
+
+type DatabaseWithoutInternals = Omit<Database, '__InternalSupabase'>;
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, 'public'>];
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema['Tables'] & DefaultSchema['Views'])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables'] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Views'])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables'] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Views'])[TableName] extends {
+      Row: infer R;
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema['Tables'] & DefaultSchema['Views'])
+    ? (DefaultSchema['Tables'] & DefaultSchema['Views'])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R;
+      }
+      ? R
+      : never
+    : never;
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    keyof DefaultSchema['Tables'] | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables']
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables'][TableName] extends {
+      Insert: infer I;
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema['Tables']
+    ? DefaultSchema['Tables'][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I;
+      }
+      ? I
+      : never
+    : never;
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    keyof DefaultSchema['Tables'] | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables']
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables'][TableName] extends {
+      Update: infer U;
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema['Tables']
+    ? DefaultSchema['Tables'][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U;
+      }
+      ? U
+      : never
+    : never;
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    keyof DefaultSchema['Enums'] | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions['schema']]['Enums']
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions['schema']]['Enums'][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema['Enums']
+    ? DefaultSchema['Enums'][DefaultSchemaEnumNameOrOptions]
+    : never;
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    keyof DefaultSchema['CompositeTypes'] | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions['schema']]['CompositeTypes']
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions['schema']]['CompositeTypes'][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema['CompositeTypes']
+    ? DefaultSchema['CompositeTypes'][PublicCompositeTypeNameOrOptions]
+    : never;
+
+export const Constants = {
+  public: {
+    Enums: {
+      account_type: ['cash', 'card', 'bank', 'savings', 'debt'],
+      audit_channel: ['web', 'telegram', 'assistant', 'system'],
+      category_kind: ['expense', 'income'],
+      fx_rate_source: ['nbu', 'manual'],
+      household_role: ['owner', 'member'],
+      telegram_link_status: ['active', 'revoked'],
+      transaction_source: ['manual', 'telegram_text', 'receipt', 'import'],
+      transaction_type: ['expense', 'income'],
+    },
+  },
+} as const;

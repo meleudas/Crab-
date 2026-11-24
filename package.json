@@ -17,7 +17,9 @@
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop",
-    "supabase:reset": "supabase db reset"
+    "supabase:reset": "supabase db reset",
+    "db:types": "supabase gen types typescript --local --schema public > packages/core/src/db/database.types.ts && prettier --write packages/core/src/db/database.types.ts",
+    "test:db": "supabase test db"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
