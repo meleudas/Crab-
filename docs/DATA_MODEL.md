@@ -187,3 +187,23 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 - **Розклад:** `private.kick_notifier()` щохвилини (pg_cron `kick-notifier`). Якщо є готові задачі, він через `pg_net` викликає `POST …/telegram-bot/notify` з URL і секретом із Vault (`crab_notifier_url`, `crab_notifier_secret`). Без секретів чи `pg_net` нічого не робить. `purge-jobs` щодня видаляє завершені задачі, старші за 7 днів.
 
 Тести: `10_ai_notify` (правила лише свої, нормалізація, upsert, журнал AI і його незмінність, `telegram_voice`, тригер і дедуплікація задач, повтори, гранти service_role, отримувачі й перемикач, дедуплікація алертів за рівнем, місяцем і днем, cron).
+
+## Фаза 6: чеки, Storage, ліміт AI, тихі години
+
+Міграція `20261124210000_phase6_receipts.sql`.
+
+- **`receipts(household_id, user_id, is_shared, status processing|parsed|failed|saved|discarded, storage_path, image_hash, mime_type, source telegram|web, merchant, total_minor, currency, purchased_on, fiscal_number, confidence, review[], ocr_payload, account_id, saved_at)`**. `storage_path` унікальний і має вигляд `<household_id>/<id>.<ext>`. RLS: читати — учасник household, якщо чек спільний, свій або ви owner; створювати — лише свій; змінювати — лише автор.
+- **`receipt_items(receipt_id, position, name, quantity, amount_minor ≠ 0, category_id, category_source rule|ai|keywords|user, needs_review)`**: знижка — відʼємний рядок. Видно через видимий чек; змінює лише автор, поки чек не збережено/скасовано.
+- **`transactions.receipt_id`** (FK `on delete set null`). Ставиться тригером із GUC `crab.receipt_id` під час `confirm_receipt`, тож undo бачить збереження чека як одну дію.
+- **Storage**: бакет `receipts` (приватний, 10 МБ, jpeg/png/webp). Політики на `storage.objects`: читати — якщо видно чек з таким `storage_path`; завантажувати — автор, поки чек `processing`; видаляти — автор або owner.
+- **RPC**:
+  - `create_receipt(household, image_hash, mime, is_shared, source)` → чек із шляхом;
+  - `set_receipt_parse(id, status, merchant, total, currency, date, fiscal, confidence, review, payload, items)` — замінює позиції;
+  - `find_similar_receipts(id)` — збережені чеки з тим самим хешем (`image`) або merchant + сума + дата (`details`);
+  - `confirm_receipt(id, account, items [{id, category_id}], total, date, merchant)` → транзакції, одна на категорію. Ідемпотентно (`receipt:<id>:<категорія>`). Помилки `22023`: `receipt_closed`, `category_kind`, `receipt_currency`, `receipt_total`, `receipt_sum_mismatch`, `receipt_group_negative`; не автор → `42501`;
+  - `discard_receipt(id)` → `storage_path`; збережені записи йдуть у кошик;
+  - `undo_last_entry` перемикає всі записи чека разом (`entity_type = receipts`).
+- **Ліміт AI**: `households.ai_daily_limit_usd` (за замовчуванням 1.00, 0 — вимкнено). `ai_usage_today(household)` → `(spent_usd, limit_usd, local_date)`: сума `llm_calls.cost_usd` усіх учасників за місцеву добу (security definer — учасник бачить лише суму, не чужі рядки). `set_ai_daily_limit(household, usd)` — лише owner, 0–1000. `llm_calls.purpose` отримав `parse_receipt`, `bot_drafts.kind` — `receipt`.
+- **Алерти**: прибрано `unique (budget_id, user_id, local_date)`; лишається «рівень раз на бюджетний місяць» (лише перетин порогу). `bot_claim_jobs` повертає ще `time_zone` household. `bot_defer_job(id, until)` відкладає задачу (тихі години) без витрати спроби.
+
+Тести: `11_receipts` (шлях і бакет, політики Storage, розбір, видимість особистих чеків, групи й залишок округлення, ідемпотентність, блок розбіжності, дублі, undo, скасування, ліміт AI, алерти лише при перетині, `time_zone`, відкладення задач).
