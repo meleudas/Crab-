@@ -2,12 +2,18 @@
   "name": "@crab/bot",
   "version": "0.0.0",
   "private": true,
+  "description": "Telegram-бот Crab: ручне введення витрат, доходів і переказів (без AI).",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "start": "tsx --env-file-if-exists=../../.env src/main.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts"
   },
   "dependencies": {
-    "@crab/core": "workspace:*"
+    "@crab/core": "workspace:*",
+    "@crab/supabase": "workspace:*",
+    "@supabase/supabase-js": "^2.119.2",
+    "tsx": "^4.20.6"
   },
   "devDependencies": {
     "@types/node": "^24.19.2"

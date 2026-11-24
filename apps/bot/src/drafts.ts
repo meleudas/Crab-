@@ -1,0 +1,119 @@
+import type { CurrencyCode, LocalDate, TransactionType } from '@crab/core';
+
+export type DraftKind = 'transaction' | 'transfer';
+export type DraftStatus = 'pending' | 'saved' | 'cancelled';
+/** Що бот чекає наступним текстовим повідомленням. */
+export type DraftAwaiting = 'amount' | 'date' | 'rate' | 'note';
+
+/** Стан чернетки (JSON у bot_drafts.payload). Суми — десяткові рядки у валюті рахунку. */
+export interface DraftPayload {
+  type: TransactionType;
+  amount: string | null;
+  /** Неоднозначна сума «1,250» → два варіанти, поки користувач не вибере. */
+  amountOptions: string[] | null;
+  amountInput: string | null;
+  /** Валюта, явно вказана в тексті (перевіряємо проти валюти рахунку). */
+  currency: CurrencyCode | null;
+  accountId: string | null;
+  categoryId: string | null;
+  fromAccountId: string | null;
+  toAccountId: string | null;
+  /** Явна дата; null — момент повідомлення (occurredAt). */
+  localDate: LocalDate | null;
+  occurredAt: string;
+  note: string | null;
+  raw: string;
+  /** Ручний курс після запиту бота: транзакція — база за 1 валюти рахунку; переказ — to за 1 from. */
+  fxRate: string | null;
+}
+
+export interface Draft {
+  readonly id: string;
+  readonly householdId: string;
+  readonly chatId: number;
+  readonly messageId: number | null;
+  readonly kind: DraftKind;
+  readonly payload: DraftPayload;
+  readonly status: DraftStatus;
+  readonly awaiting: DraftAwaiting | null;
+  readonly resultId: string | null;
+}
+
+export interface NewDraft {
+  householdId: string;
+  chatId: number;
+  kind: DraftKind;
+  payload: DraftPayload;
+}
+
+export interface DraftPatch {
+  messageId?: number;
+  payload?: DraftPayload;
+  status?: DraftStatus;
+  awaiting?: DraftAwaiting | null;
+  resultId?: string | null;
+}
+
+/** Сховище чернеток поточного користувача (у Supabase — bot_drafts під RLS). */
+export interface DraftStore {
+  create(input: NewDraft): Promise<Draft>;
+  get(id: string): Promise<Draft | null>;
+  update(id: string, patch: DraftPatch): Promise<Draft>;
+  /** Остання незавершена чернетка в чаті, що чекає текстової відповіді. */
+  findAwaiting(chatId: number): Promise<Draft | null>;
+  /** Скасувати всі незавершені чернетки чату (/cancel). Повертає скасовані. */
+  cancelPending(chatId: number): Promise<Draft[]>;
+}
+
+export function createMemoryDraftStore(): DraftStore & { readonly all: Draft[] } {
+  const all: Draft[] = [];
+  let seq = 0;
+  const find = (id: string) => {
+    const d = all.find((x) => x.id === id);
+    if (!d) throw new Error(`draft ${id} not found`);
+    return d;
+  };
+  return {
+    all,
+    create(input) {
+      const d: Draft = {
+        id: String(++seq),
+        householdId: input.householdId,
+        chatId: input.chatId,
+        messageId: null,
+        kind: input.kind,
+        payload: structuredClone(input.payload),
+        status: 'pending',
+        awaiting: null,
+        resultId: null,
+      };
+      all.push(d);
+      return Promise.resolve(d);
+    },
+    get: (id) => Promise.resolve(all.find((x) => x.id === id) ?? null),
+    update(id, patch) {
+      const d = find(id);
+      const next: Draft = {
+        ...d,
+        ...(patch.messageId !== undefined ? { messageId: patch.messageId } : {}),
+        ...(patch.payload !== undefined ? { payload: structuredClone(patch.payload) } : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.awaiting !== undefined ? { awaiting: patch.awaiting } : {}),
+        ...(patch.resultId !== undefined ? { resultId: patch.resultId } : {}),
+      };
+      all[all.indexOf(d)] = next;
+      return Promise.resolve(next);
+    },
+    findAwaiting: (chatId) =>
+      Promise.resolve(
+        all
+          .filter((d) => d.chatId === chatId && d.status === 'pending' && d.awaiting !== null)
+          .at(-1) ?? null,
+      ),
+    cancelPending(chatId) {
+      const pending = all.filter((d) => d.chatId === chatId && d.status === 'pending');
+      for (const d of pending) all[all.indexOf(d)] = { ...d, status: 'cancelled', awaiting: null };
+      return Promise.resolve(pending);
+    },
+  };
+}
