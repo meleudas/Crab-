@@ -46,7 +46,7 @@ select tests.login_as(tests.id('a_member'));
 select is((select count(*) from public.households where id = tests.id('ha')), 1::bigint, 'member бачить household');
 select is(tests.affected(format($$update public.households set name = 'member rename', month_start_day = 25 where id = %L$$, tests.id('ha'))), 0::bigint,
   'member не змінює налаштування household');
-select is(tests.affected(format($$delete from public.households where id = %L$$, tests.id('ha'))), 0::bigint, 'member не видаляє household');
+select throws_ok(format($$select public.delete_household(%L)$$, tests.id('ha')), '42501', null, 'member не видаляє household');
 select throws_ok(format($$update public.profiles set role = 'owner' where user_id = %L$$, tests.id('a_member')), '42501', null, 'member не може підвищити себе до owner');
 select is(tests.affected(format($$update public.profiles set display_name = 'hack' where user_id = %L$$, tests.id('a_owner'))), 0::bigint, 'member не змінює профіль owner''а');
 select is(tests.affected(format($$update public.profiles set display_name = 'Оля К.' where user_id = %L$$, tests.id('a_member'))), 1::bigint, 'member змінює своє ім''я');
@@ -141,12 +141,13 @@ select tests.logout();
 select throws_ok(format($$insert into public.telegram_links (user_id, household_id, telegram_user_id) values (%L, %L, 111111)$$,
   tests.id('b_owner'), tests.id('hb')), '23505', null, 'унікальність активного telegram_user_id');
 
--- ---------- Видалення household ----------
+-- ---------- Видалення household (soft, 30 днів на відновлення; детально — у 04) ----------
 select tests.login_as(tests.id('b_owner'));
-select is(tests.affected(format($$delete from public.households where id = %L$$, tests.id('hb'))), 1::bigint, 'owner видаляє household повністю');
+select throws_ok(format($$delete from public.households where id = %L$$, tests.id('hb')), '42501', null, 'жорстке видалення household клієнтом заборонене');
+select lives_ok(format($$select public.delete_household(%L)$$, tests.id('hb')), 'owner видаляє household (soft delete)');
+select is((select count(*) from public.accounts where household_id = tests.id('hb')), 0::bigint, 'дані видаленого household недоступні');
 select tests.logout();
-select is((select count(*) from public.accounts where household_id = tests.id('hb')), 0::bigint, 'дані household видалено каскадно');
-select is((select count(*) from public.audit_log where household_id = tests.id('hb')), 0::bigint, 'аудит household теж видалено');
+select is((select count(*) from public.accounts where household_id = tests.id('hb')), 1::bigint, 'дані фізично збережені для відновлення');
 
 select * from finish();
 rollback;

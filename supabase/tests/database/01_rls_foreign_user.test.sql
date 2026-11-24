@@ -62,7 +62,7 @@ select throws_ok(format($$update public.transactions set user_id = %L$$, tests.i
   '42501', null, 'user_id транзакції не змінюється клієнтом');
 
 -- ---------- DELETE: 0 рядків ----------
-select is(tests.affected(format($$delete from public.households where id = %L$$, tests.id('ha'))), 0::bigint, 'B: delete household A → 0');
+select throws_ok(format($$delete from public.households where id = %L$$, tests.id('ha')), '42501', null, 'B: жорстке видалення households заборонено');
 select is(tests.affected(format($$delete from public.profiles where household_id = %L$$, tests.id('ha'))), 0::bigint, 'B: delete profiles A → 0');
 select is(tests.affected(format($$delete from public.accounts where household_id = %L$$, tests.id('ha'))), 0::bigint, 'B: delete accounts A → 0');
 select is(tests.affected(format($$delete from public.categories where household_id = %L$$, tests.id('ha'))), 0::bigint, 'B: delete categories A → 0');
@@ -91,6 +91,20 @@ select throws_ok($$select * from public.transactions$$, '42501', null, 'anon: tr
 select throws_ok($$select * from public.accounts$$, '42501', null, 'anon: accounts недоступні');
 select throws_ok($$select public.create_household('x', 'y')$$, '42501', null, 'anon: create_household недоступний');
 select is((select count(*) from public.currencies), 2::bigint, 'anon бачить довідник валют');
+
+-- ---------- Гранти: anon не має прав ні на що, крім читання валют ----------
+select is(
+  (select array_agg(distinct table_name::text order by table_name::text) from information_schema.role_table_grants
+    where grantee = 'anon' and table_schema = 'public'),
+  array['currencies'], 'anon має гранти лише на currencies');
+select is(
+  (select array_agg(distinct privilege_type::text) from information_schema.role_table_grants
+    where grantee = 'anon' and table_schema = 'public'),
+  array['SELECT'], 'і лише SELECT');
+select is(
+  (select array_agg(p.proname::text order by p.proname) from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')),
+  null, 'anon не може викликати жодну функцію public');
 
 -- ---------- RLS увімкнено на кожній таблиці public ----------
 select tests.logout();

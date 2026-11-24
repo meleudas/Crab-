@@ -1,0 +1,45 @@
+import type { InstantInput } from '../time/instant.js';
+import { now } from '../time/instant.js';
+import { createAccountService } from './accounts.js';
+import { createCategoryService } from './categories.js';
+import { createHouseholdService } from './households.js';
+import type { FinanceRepository } from './ports.js';
+import { createTransactionService } from './transactions.js';
+
+export * from './errors.js';
+export * from './model.js';
+export type * from './ports.js';
+export * from './summary.js';
+export {
+  buildCategoryTree,
+  categoryWithDescendants,
+  type CategoryNode,
+  type CategoryService,
+} from './categories.js';
+export type { AccountService } from './accounts.js';
+export type { HouseholdService } from './households.js';
+export type {
+  TransactionInput,
+  TransactionListQuery,
+  TransactionService,
+  TransactionUpdate,
+} from './transactions.js';
+export {
+  createAccountService,
+  createCategoryService,
+  createHouseholdService,
+  createTransactionService,
+};
+
+/** Усі прикладні сервіси поверх одного репозиторію (web і бот створюють їх однаково). */
+export function createFinanceServices(repo: FinanceRepository, clock: () => InstantInput = now) {
+  return {
+    households: createHouseholdService(repo),
+    accounts: createAccountService(repo),
+    categories: createCategoryService(repo),
+    transactions: createTransactionService(repo, clock),
+  };
+}
+
+export type FinanceServices = ReturnType<typeof createFinanceServices>;
+export { createMemoryRepository } from './memory-repository.js';
