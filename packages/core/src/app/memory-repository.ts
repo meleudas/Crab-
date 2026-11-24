@@ -6,6 +6,7 @@ import { addDays, today } from '../time/local-date.js';
 import { householdMonthOf } from '../time/period.js';
 import { ConflictError, FxRateMissingError, NotFoundError, ValidationError } from './errors.js';
 import { receiptGroups, receiptSumOk } from './receipts.js';
+import { createMemoryAdvisor } from './memory-advisor.js';
 import { createMemoryAnalytics } from './memory-analytics.js';
 import { createMemoryPlanning } from './memory-planning.js';
 import { type InstantInput, now } from '../time/instant.js';
@@ -160,9 +161,18 @@ export function createMemoryRepository(
     fxRates: seed.fxRates,
   });
 
+  const advisor = createMemoryAdvisor({ id, nowIso: () => new Date().toISOString() });
+
   const repo: FinanceRepository = {
     ...planning.methods,
     ...analytics,
+    listAdvisorMessages: advisor.listAdvisorMessages,
+    addAdvisorMessage: advisor.addAdvisorMessage,
+    clearAdvisorMessages: advisor.clearAdvisorMessages,
+    createAdvisorAction: advisor.createAdvisorAction,
+    getAdvisorAction: advisor.getAdvisorAction,
+    listAdvisorActions: advisor.listAdvisorActions,
+    transitionAdvisorAction: advisor.transitionAdvisorAction,
     listHouseholds: () => Promise.resolve([...households]),
     createHousehold(input) {
       const hid = id('hh');

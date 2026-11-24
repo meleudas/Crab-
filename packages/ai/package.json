@@ -2,7 +2,7 @@
   "name": "@crab/ai",
   "version": "0.0.0",
   "private": true,
-  "description": "AI gateway Crab: провайдер-незалежний інтерфейс (OpenAI за замовчуванням), AI-парсер записів, розпізнавання голосу, eval.",
+  "description": "AI gateway Crab: провайдер-незалежний інтерфейс (OpenAI за замовчуванням), AI-парсер записів, розпізнавання голосу, порадник з інструментами, eval.",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -11,7 +11,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "eval": "tsx --env-file-if-exists=../../.env src/eval/cli.ts",
-    "eval:receipts": "tsx --env-file-if-exists=../../.env src/eval/receipts-cli.ts"
+    "eval:receipts": "tsx --env-file-if-exists=../../.env src/eval/receipts-cli.ts",
+    "eval:advisor": "tsx --env-file-if-exists=../../.env src/eval/advisor-cli.ts"
   },
   "dependencies": {
     "@crab/core": "workspace:*"
