@@ -42,6 +42,11 @@ jobs:
         run: pnpm exec supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,realtime,storage-api
       - name: pgTAP tests
         run: pnpm exec supabase test db
+      - name: Adapter integration tests (supabase-js → RLS/RPC)
+        run: |
+          eval "$(pnpm exec supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+            pnpm exec vitest run --project node packages/supabase
       - name: Generated DB types are up to date
         run: |
           pnpm db:types

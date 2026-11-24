@@ -1,4 +1,4 @@
-# Модель даних і доступу (фаза 1)
+# Модель даних і доступу (фази 1–2)
 
 Міграції: `supabase/migrations/`. Тести: `supabase/tests/database/` (pgTAP). Типи для TS: `packages/core/src/db/database.types.ts` (`pnpm db:types`).
 
@@ -52,7 +52,8 @@
 | Створювати/редагувати рахунки, кастомні категорії, транзакції, перекази | ✅    | ✅ (транзакції — свої і спільні) | ❌               |
 | Редагувати системні категорії                                           | ✅    | ❌                               | ❌               |
 | Налаштування household, ролі, запрошення, аудит                         | ✅    | ❌                               | ❌               |
-| Жорстке видалення рядків / household                                    | ✅    | ❌                               | ❌               |
+| Жорстке видалення рядків                                                | ✅    | ❌                               | ❌               |
+| Видалити (soft) / відновити household                                   | ✅    | ❌                               | ❌               |
 | Змінити своє ім'я, вийти з household                                    | ✅    | ✅                               | —                |
 
 `service_role` (сервер і бот) обходить RLS. Цей ключ ніколи не потрапляє в клієнт.
@@ -71,3 +72,36 @@
 - `01_rls_foreign_user` — користувач B не може select/insert/update/delete дані household A в жодній таблиці, не може послатися на них через FK і не має доступу до чужих RPC; anon не має доступу ні до чого.
 - `02_roles_owner_member` — owner vs member, запрошення, Telegram-токени, баланси, видалення household.
 - `03_constraints` — гроші, валюти, FX, дати й таймзони, категорії, перекази, ідемпотентність, аудит, індекси.
+
+## Фаза 2: життєвий цикл household, транзакції через RPC, undo
+
+Міграції `20261124130000_phase2_household_lifecycle.sql` і `20261124130100_phase2_transactions_rpc.sql`.
+
+### Гранти за замовчуванням
+
+Supabase автоматично видає `anon`/`authenticated` усі права на нові таблиці й `EXECUTE` на нові функції. Міграція фази 2 вимикає це (`alter default privileges … revoke`), тож кожна нова таблиця чи функція отримує права лише явним `grant`. Тест у `01_rls_foreign_user` перевіряє, що `anon` бачить тільки `currencies` і не може виконати жодної функції `public`.
+
+### Soft delete household
+
+- `delete_household(id)` (тільки owner) ставить `deleted_at`. Пряме `DELETE` / `UPDATE deleted_at` клієнту заборонене.
+- Видалений household зникає з `is_household_member/owner`, тому всі його дані одразу стають недоступними через RLS. Owner бачить його в `my_households()` і може викликати `restore_household(id)` протягом **30 днів**.
+- Коли household залишає останній учасник, тригер `private.tg_profiles_last_member` робить soft delete замість жорсткого видалення. Профіль при цьому лишається, щоб household можна було відновити. Якщо видаляють сам `auth.users` (каскад), рядок видаляється.
+- `private.purge_deleted_households(interval default '30 days')` остаточно видаляє все, що старше за вікно. Якщо в образі Postgres є `pg_cron` (у Supabase, зокрема локальному, він є), міграція вмикає його і створює розклад `purge-deleted-households` (щодня о 03:17 UTC). Якщо `pg_cron` немає, ту саму функцію запускає зовнішній job через пряме підключення до БД: `select private.purge_deleted_households();`. Схема `private` не опублікована в API.
+
+### Поточний household
+
+`user_preferences(user_id, current_household_id, locale)` читає і змінює лише власник рядка. `set_current_household(id)` перевіряє членство, `my_households()` повертає household'и користувача з роллю, налаштуваннями та `is_current`. Новий профіль (створення household або прийняття інвайту) автоматично стає поточним. Бот (фаза 4) використає те саме поле для команди перемикання.
+
+### Транзакції
+
+| RPC                                                         | Що робить                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create_transaction(...)`                                   | security invoker (працює RLS). Заповнює `local_date` за таймзоною household, валюту з рахунку, FX-знімок і `base_amount_minor`. Курс береться з явного параметра, інакше ручний курс household на дату, інакше НБУ за останні 7 днів. Якщо курсу немає — `P0002` з hint `fx_rate_missing`. Ідемпотентна за `idempotency_key`. |
+| `update_transaction(id, patch jsonb)`                       | Приймає лише дозволені ключі (інші дають `42501`). Перераховує `local_date`, FX і base-суму.                                                                                                                                                                                                                                  |
+| `delete_transaction(id)`                                    | soft delete (`deleted_at`).                                                                                                                                                                                                                                                                                                   |
+| `undo_transaction(id)` / `undo_last_action(household_id)`   | Скасовує **мою** останню дію за `audit_log`: створення → soft delete, видалення → відновлення, редагування → попередній стан. Вікно — 15 хв (hint `undo_expired`). Якщо після мене запис змінив хтось інший — `40001` (hint `undo_conflict`).                                                                                 |
+| `period_summary(household, from, to, account?, is_shared?)` | Суми `base_amount_minor` за типом і категорією за `[from, to)`. security invoker, тож member бачить зведення лише по тих транзакціях, які бачить у списку.                                                                                                                                                                    |
+
+Округлення FX у БД — half-even, як у ядрі (`private.round_half_even`).
+
+Тести: `04_household_lifecycle` (soft delete, відновлення, purge, останній учасник, перемикач, гранти), `05_transactions_rpc` (RPC, FX, ідемпотентність, undo і його вікно та конфлікти, зведення; сценарії owner / member / чужий користувач).
