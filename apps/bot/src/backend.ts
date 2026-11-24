@@ -3,7 +3,11 @@ import {
   type FinanceServices,
   type InstantInput,
   type LocalDate,
+  type Money,
   NotFoundError,
+  type Transaction,
+  type TransactionType,
+  addDays,
   createFinanceServices,
   createMemoryRepository,
   instantToISO,
@@ -33,6 +37,8 @@ export interface AlertStore {
     level: AlertLevel;
     localDate: LocalDate;
   }): Promise<boolean>;
+  /** Фаза 7: true — про зміну ціни (транзакцію з новою ціною) ще не повідомляли. */
+  claimPrice(transactionId: string): Promise<boolean>;
 }
 
 /** Сесія від імені привʼязаного користувача: ті самі сервіси ядра, що й у web. */
@@ -52,6 +58,32 @@ export interface BudgetCheckJob {
   readonly attempts: number;
   /** Часова зона household (тихі години); null — невідома. */
   readonly timeZone: string | null;
+}
+
+/** Задачі фази 7 у private.jobs. */
+export type PlanningJobKind = 'recurring_due' | 'price_check' | 'weekly_digest';
+
+export interface QueueJob {
+  readonly id: string;
+  readonly kind: PlanningJobKind;
+  readonly householdId: string;
+  /** recurring_due: occurrence_id; price_check: local_date; weekly_digest: week_start. */
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly attempts: number;
+  readonly timeZone: string | null;
+}
+
+/** Нагадування про регулярний платіж (кому і що). */
+export interface RecurringReminder {
+  readonly occurrenceId: string;
+  readonly paymentId: string;
+  readonly householdId: string;
+  readonly userId: string;
+  readonly chatId: number;
+  readonly name: string;
+  readonly type: TransactionType;
+  readonly amount: Money;
+  readonly dueDate: LocalDate;
 }
 
 export interface BudgetRecipient {
@@ -82,6 +114,14 @@ export interface BotBackend {
   deferJob(jobId: string, until: string): Promise<void>;
   /** Учасники household з Telegram і увімкненими алертами. */
   budgetRecipients(householdId: string): Promise<BudgetRecipient[]>;
+  /** Фаза 7: забрати готові задачі нагадувань / цін / дайджесту. */
+  claimJobs(kind: PlanningJobKind, limit: number): Promise<QueueJob[]>;
+  /** Те, що робить pg_cron щогодини: випадки платежів і дайджести (для середовищ без cron). */
+  runSchedules(): Promise<void>;
+  /** Кому нагадати про випадок (автор платежу з Telegram) або null — вже не треба. */
+  recurringReminder(occurrenceId: string): Promise<RecurringReminder | null>;
+  /** Учасники з Telegram і увімкненим дайджестом. */
+  digestRecipients(householdId: string): Promise<BudgetRecipient[]>;
 }
 
 /**
@@ -108,9 +148,52 @@ export function createMemoryBotBackend(
     error: string | null;
     runAfter: string | null;
   }[] = [];
+  const queue: {
+    id: string;
+    kind: PlanningJobKind;
+    householdId: string;
+    payload: Record<string, unknown>;
+    status: 'pending' | 'running' | 'done';
+    attempts: number;
+    error: string | null;
+    runAfter: string | null;
+    dedupe: string;
+  }[] = [];
+  const enqueue = (
+    kind: PlanningJobKind,
+    householdId: string,
+    payload: Record<string, unknown>,
+    dedupe: string,
+  ) => {
+    if (
+      queue.some((j) => j.dedupe === dedupe && (j.status === 'pending' || kind === 'weekly_digest'))
+    )
+      return;
+    queue.push({
+      id: `q-${String(queue.length + 1)}`,
+      kind,
+      householdId,
+      payload,
+      status: 'pending',
+      attempts: 0,
+      error: null,
+      runAfter: null,
+      dedupe,
+    });
+  };
   const repo = createMemoryRepository({
     userId,
     ...(options.fxRates ? { fxRates: options.fxRates } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
+    onTransactionCreated(t: Transaction) {
+      if (t.type === 'expense' && t.merchant)
+        enqueue(
+          'price_check',
+          t.householdId,
+          { local_date: t.localDate },
+          `price_check:${t.householdId}:${t.localDate}`,
+        );
+    },
     onExpenseChange(householdId, localDate) {
       const dup = jobs.some(
         (j) => j.status === 'pending' && j.householdId === householdId && j.localDate === localDate,
@@ -140,6 +223,7 @@ export function createMemoryBotBackend(
     corrected: boolean | null;
   })[] = [];
   const alertKeys = new Set<string>();
+  const priceKeys = new Set<string>();
   const alerts: { budgetId: string; month: LocalDate; level: AlertLevel; localDate: LocalDate }[] =
     [];
 
@@ -168,6 +252,11 @@ export function createMemoryBotBackend(
         if (alertKeys.has(key)) return Promise.resolve(false);
         alertKeys.add(key);
         alerts.push(a);
+        return Promise.resolve(true);
+      },
+      claimPrice(transactionId) {
+        if (priceKeys.has(transactionId)) return Promise.resolve(false);
+        priceKeys.add(transactionId);
         return Promise.resolve(true);
       },
     },
@@ -214,7 +303,7 @@ export function createMemoryBotBackend(
       );
     },
     finishJob(jobId, error) {
-      const j = jobs.find((x) => x.id === jobId);
+      const j = jobs.find((x) => x.id === jobId) ?? queue.find((x) => x.id === jobId);
       if (j) {
         j.status = error === null ? 'done' : 'pending';
         j.error = error;
@@ -222,7 +311,7 @@ export function createMemoryBotBackend(
       return Promise.resolve();
     },
     deferJob(jobId, until) {
-      const j = jobs.find((x) => x.id === jobId);
+      const j = jobs.find((x) => x.id === jobId) ?? queue.find((x) => x.id === jobId);
       if (j) {
         j.status = 'pending';
         j.attempts = Math.max(0, j.attempts - 1);
@@ -237,6 +326,75 @@ export function createMemoryBotBackend(
         .filter(([, u]) => u === userId)
         .map(([chatId]) => ({ userId, chatId }));
     },
+    claimJobs(kind, limit) {
+      const at = instantToISO((options.clock ?? now)());
+      const ready = queue
+        .filter(
+          (j) =>
+            j.kind === kind && j.status === 'pending' && (j.runAfter === null || j.runAfter <= at),
+        )
+        .slice(0, limit);
+      for (const j of ready) {
+        j.status = 'running';
+        j.attempts += 1;
+      }
+      return Promise.resolve(
+        ready.map((j) => ({
+          id: j.id,
+          kind: j.kind,
+          householdId: j.householdId,
+          payload: { ...j.payload },
+          attempts: j.attempts,
+          timeZone: options.jobTimeZone === undefined ? 'Europe/Kyiv' : options.jobTimeZone,
+        })),
+      );
+    },
+    runSchedules() {
+      for (const o of repo.scheduleRecurring())
+        enqueue(
+          'recurring_due',
+          o.householdId,
+          { occurrence_id: o.id, local_date: o.dueDate },
+          `recurring_due:${o.id}`,
+        );
+      return Promise.resolve();
+    },
+    async recurringReminder(occurrenceId) {
+      const o = repo.planning.occurrences.find((x) => x.id === occurrenceId);
+      if (o?.status !== 'pending') return null;
+      const p = repo.planning.payments.find((x) => x.id === o.paymentId);
+      if (!p?.active || !p.remind) return null;
+      const settings = await repo.memberSettings(p.householdId);
+      const chatId = [...links.entries()].find(([, u]) => u === p.userId)?.[0];
+      if (!settings.recurringReminders || chatId === undefined) return null;
+      return {
+        occurrenceId: o.id,
+        paymentId: p.id,
+        householdId: p.householdId,
+        userId: p.userId,
+        chatId,
+        name: p.name,
+        type: p.type,
+        amount: o.amount,
+        dueDate: o.dueDate,
+      };
+    },
+    async digestRecipients(householdId) {
+      const settings = await repo.memberSettings(householdId);
+      if (!settings.weeklyDigest) return [];
+      return [...links.entries()]
+        .filter(([, u]) => u === userId)
+        .map(([chatId]) => ({ userId, chatId }));
+    },
   };
-  return { backend, repo, services, drafts, links, jobs, llmCalls, alerts };
+  /** Тестовий хелпер: як private.enqueue_weekly_digests у неділю ввечері. */
+  const enqueueDigest = (householdId: string, weekStart: LocalDate) => {
+    enqueue(
+      'weekly_digest',
+      householdId,
+      { week_start: weekStart, local_date: addDays(weekStart, 6) },
+      `weekly_digest:${householdId}:${weekStart}`,
+    );
+  };
+  return { backend, repo, services, drafts, links, jobs, queue, enqueueDigest, llmCalls, alerts };
 }

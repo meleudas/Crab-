@@ -24,6 +24,8 @@ export const HELP = [
   'Команди:',
   '/today — записи за сьогодні',
   '/month — підсумок місяця і бюджети',
+  '/goals — цілі накопичень і «внесок»',
+  '/payments — регулярні платежі: що записати і що попереду',
   '/undo — скасувати останній запис (витрату, дохід, переказ або весь чек)',
   '/account — рахунок за замовчуванням',
   '/household — перемкнути household',
@@ -107,4 +109,32 @@ export function categoryLabel(c: Category | undefined, all: readonly Category[])
   const icon = c.icon ?? parent?.icon;
   const name = parent ? `${parent.name} › ${c.name}` : c.name;
   return icon ? `${icon} ${name}` : name;
+}
+
+export const MONTHS = [
+  'січень',
+  'лютий',
+  'березень',
+  'квітень',
+  'травень',
+  'червень',
+  'липень',
+  'серпень',
+  'вересень',
+  'жовтень',
+  'листопад',
+  'грудень',
+];
+
+/** `2026-11` → «Листопад 2026». */
+export function monthName(key: string): string {
+  const [y = '', m = '1'] = key.split('-');
+  const name = MONTHS[Number(m) - 1] ?? key;
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${y}`;
+}
+
+/** `2026-11-24` → «24.11». */
+export function shortDate(date: LocalDate): string {
+  const [, m = '', d = ''] = date.split('-');
+  return `${d}.${m}`;
 }
