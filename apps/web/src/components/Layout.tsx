@@ -2,6 +2,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router';
 import { useI18n } from '../i18n';
 import { useAuth } from '../lib/auth';
 import { useCurrentHousehold, useHouseholds, useSwitchHousehold } from '../lib/household';
+import { useLiveUpdates } from '../lib/live';
 
 export function HouseholdSwitcher() {
   const { t } = useI18n();
@@ -37,6 +38,8 @@ export function HouseholdSwitcher() {
 export function Layout() {
   const { t, locale, setLocale } = useI18n();
   const auth = useAuth();
+  const { household } = useCurrentHousehold();
+  const live = useLiveUpdates(household?.id);
   return (
     <div className="app">
       <header className="topbar">
@@ -48,6 +51,7 @@ export function Layout() {
         </div>
         <HouseholdSwitcher />
         <nav className="tabs">
+          <NavLink to="/analytics">{t('nav.analytics')}</NavLink>
           <NavLink to="/transactions">{t('nav.transactions')}</NavLink>
           <NavLink to="/transfers">{t('nav.transfers')}</NavLink>
           <NavLink to="/accounts">{t('nav.accounts')}</NavLink>
@@ -59,6 +63,15 @@ export function Layout() {
           <NavLink to="/settings">{t('nav.settings')}</NavLink>
         </nav>
         <div className="topbar-right">
+          {live ? (
+            <span
+              className={`live-dot ${live}`}
+              title={t(`live.${live}Hint`)}
+              data-testid="live-status"
+            >
+              {t(`live.${live}`)}
+            </span>
+          ) : null}
           <button
             type="button"
             className="link"

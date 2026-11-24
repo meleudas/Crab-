@@ -1,4 +1,4 @@
-import type { CurrencyCode } from '../money/currency.js';
+import { CURRENCIES, type CurrencyCode } from '../money/currency.js';
 import { type Money, money } from '../money/money.js';
 import { type InstantInput, now } from '../time/instant.js';
 import { type LocalDate, addDays, localDateOf, toPlainDate } from '../time/local-date.js';
@@ -89,6 +89,13 @@ export interface Dashboard {
 
 const CASHFLOW_MONTHS = 12;
 
+/** Порядок перемикача: базова валюта першою, далі — як у довіднику (UAH, USD, EUR, PLN). */
+function orderCurrencies(list: readonly CurrencyCode[], base: CurrencyCode): CurrencyCode[] {
+  const order = Object.keys(CURRENCIES);
+  const rank = (c: CurrencyCode) => (c === base ? -1 : order.indexOf(c));
+  return [...new Set(list)].sort((a, b) => rank(a) - rank(b));
+}
+
 function monthsBack(month: HouseholdMonth, n: number, startDay: number): HouseholdMonth {
   let m = month;
   for (let i = 0; i < n; i++) m = previousHouseholdMonth(m, startDay);
@@ -158,7 +165,13 @@ export function createAnalyticsService(repo: FinanceRepository, clock: () => Ins
 
   return {
     /** Валюти для перемикача: базова, валюти рахунків і ті, що мають свіжий курс НБУ. */
-    currencies: (householdId: string) => repo.analyticsCurrencies(householdId),
+    async currencies(householdId: string): Promise<CurrencyCode[]> {
+      const { household } = await context(householdId);
+      return orderCurrencies(
+        await repo.analyticsCurrencies(householdId),
+        household.settings.baseCurrency,
+      );
+    },
 
     async dashboard(query: AnalyticsQuery): Promise<Dashboard> {
       const { household, categories } = await context(query.householdId);
@@ -277,7 +290,7 @@ export function createAnalyticsService(repo: FinanceRepository, clock: () => Ins
         })),
         netWorth,
         missingRates: monthly.reduce((s, r) => s + r.missing, 0),
-        currencies: currencies.includes(currency) ? currencies : [...currencies, currency],
+        currencies: orderCurrencies([...currencies, currency], base),
       };
     },
   };

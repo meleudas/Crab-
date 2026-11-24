@@ -7,7 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import { type FinanceServices, createFinanceServices, unzipStore } from '@crab/core';
 import { REALTIME_SUBSCRIBE_STATES, createClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createSupabaseLiveUpdates } from './realtime.js';
 import { type CrabSupabaseClient, createSupabaseFinanceRepository } from './repository.js';
 
 const url = process.env.SUPABASE_URL;
@@ -277,13 +278,30 @@ describe.skipIf(!enabled)('Фаза 8: аналітика, експорт, Realt
     });
 
     it('учасник отримує подію про спільну операцію, але не про особисту власника', async () => {
+      const tables: string[] = [];
+      let resolveReady: () => void = () => undefined;
+      const ready = new Promise<void>((r) => (resolveReady = r));
+      const unsubscribe = createSupabaseLiveUpdates(member.client).subscribe({
+        householdId: hid,
+        onChange: (table) => tables.push(table),
+        onStatus: (s) => {
+          if (s === 'live') resolveReady();
+        },
+      });
+      channels.push({
+        unsubscribe: () => {
+          unsubscribe();
+          return Promise.resolve();
+        },
+      });
+      await ready;
+      await new Promise((r) => setTimeout(r, 1500));
+      // сирий канал — щоб перевірити, які саме рядки прийшли (RLS)
       const seen: { merchant: string | null; is_shared: boolean }[] = [];
       let resolveShared: () => void = () => undefined;
       const sharedSeen = new Promise<void>((r) => (resolveShared = r));
-      let resolveReady: () => void = () => undefined;
-      const ready = new Promise<void>((r) => (resolveReady = r));
-      const session = await member.client.auth.getSession();
-      await member.client.realtime.setAuth(session.data.session?.access_token ?? null);
+      let resolveRaw: () => void = () => undefined;
+      const rawReady = new Promise<void>((r) => (resolveRaw = r));
       const ch = member.client
         .channel(`it8-${hid}`)
         .on(
@@ -296,10 +314,10 @@ describe.skipIf(!enabled)('Фаза 8: аналітика, експорт, Realt
           },
         )
         .subscribe((status) => {
-          if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) resolveReady();
+          if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) resolveRaw();
         });
       channels.push(ch);
-      await ready;
+      await rawReady;
       await new Promise((r) => setTimeout(r, 1500));
       await svc.transactions.create({
         householdId: hid,
@@ -330,6 +348,14 @@ describe.skipIf(!enabled)('Фаза 8: аналітика, експорт, Realt
       // події попередніх тестів (масова вставка) можуть приходити із запізненням — їх пропускаємо
       const rt = seen.map((s) => s.merchant).filter((m) => m?.startsWith('RT '));
       expect(rt).toEqual(['RT спільна']);
+      expect(tables).toContain('transactions');
+      await svc.categories.create({ householdId: hid, name: 'Т8 Нова' });
+      await vi.waitFor(
+        () => {
+          expect(tables).toContain('categories');
+        },
+        { timeout: 10000 },
+      );
     }, 30000);
   });
 });

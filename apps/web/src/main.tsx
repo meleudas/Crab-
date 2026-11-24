@@ -1,5 +1,5 @@
 import { createFinanceServices } from '@crab/core';
-import { createSupabaseFinanceRepository } from '@crab/supabase';
+import { createSupabaseFinanceRepository, createSupabaseLiveUpdates } from '@crab/supabase';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -8,12 +8,14 @@ import { App } from './App';
 import { ToastProvider } from './components/Toast';
 import { I18nProvider } from './i18n';
 import { SupabaseAuthProvider } from './lib/auth';
+import { LiveUpdatesProvider } from './lib/live';
 import { ServicesProvider } from './lib/services';
 import { createBrowserClient } from './lib/supabase';
 import './styles.css';
 
 const client = createBrowserClient();
 const services = createFinanceServices(createSupabaseFinanceRepository(client));
+const live = createSupabaseLiveUpdates(client);
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
 });
@@ -26,11 +28,13 @@ createRoot(root).render(
       <SupabaseAuthProvider client={client}>
         <ServicesProvider services={services}>
           <QueryClientProvider client={queryClient}>
-            <BrowserRouter>
-              <ToastProvider>
-                <App />
-              </ToastProvider>
-            </BrowserRouter>
+            <LiveUpdatesProvider live={live}>
+              <BrowserRouter>
+                <ToastProvider>
+                  <App />
+                </ToastProvider>
+              </BrowserRouter>
+            </LiveUpdatesProvider>
           </QueryClientProvider>
         </ServicesProvider>
       </SupabaseAuthProvider>

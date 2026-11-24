@@ -1,4 +1,10 @@
-import { type FinanceServices, createFinanceServices, createMemoryRepository } from '@crab/core';
+import {
+  type FinanceServices,
+  type LiveUpdates,
+  createFinanceServices,
+  createMemoryLiveUpdates,
+  createMemoryRepository,
+} from '@crab/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
@@ -6,6 +12,7 @@ import { App } from '../App';
 import { ToastProvider } from '../components/Toast';
 import { I18nProvider } from '../i18n';
 import { StaticAuthProvider } from '../lib/auth';
+import { LiveUpdatesProvider } from '../lib/live';
 import { ServicesProvider } from '../lib/services';
 
 export const NOW = '2026-11-24T08:00:00Z';
@@ -36,7 +43,11 @@ export async function seedHousehold(services: FinanceServices, name = 'Дім') 
   return { hid, card, food, groceries };
 }
 
-export function renderApp(services: FinanceServices, path = '/transactions') {
+export function renderApp(
+  services: FinanceServices,
+  path = '/transactions',
+  live: LiveUpdates = createMemoryLiveUpdates(),
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <I18nProvider>
@@ -49,11 +60,13 @@ export function renderApp(services: FinanceServices, path = '/transactions') {
       >
         <ServicesProvider services={services}>
           <QueryClientProvider client={queryClient}>
-            <MemoryRouter initialEntries={[path]}>
-              <ToastProvider>
-                <App />
-              </ToastProvider>
-            </MemoryRouter>
+            <LiveUpdatesProvider live={live}>
+              <MemoryRouter initialEntries={[path]}>
+                <ToastProvider>
+                  <App />
+                </ToastProvider>
+              </MemoryRouter>
+            </LiveUpdatesProvider>
           </QueryClientProvider>
         </ServicesProvider>
       </StaticAuthProvider>

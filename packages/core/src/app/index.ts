@@ -132,3 +132,12 @@ export {
   type DigestService,
   type WeeklyDigest,
 } from './digest.js';
+export {
+  LIVE_TABLES,
+  createMemoryLiveUpdates,
+  type LiveStatus,
+  type LiveSubscription,
+  type LiveTable,
+  type LiveUpdates,
+  type MemoryLiveUpdates,
+} from './live.js';
