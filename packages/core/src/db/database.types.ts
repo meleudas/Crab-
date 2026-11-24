@@ -459,6 +459,116 @@ export type Database = {
           },
         ];
       };
+      goal_contributions: {
+        Row: {
+          amount_minor: number;
+          created_at: string;
+          goal_id: string;
+          household_id: string;
+          id: string;
+          local_date: string;
+          note: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor: number;
+          created_at?: string;
+          goal_id: string;
+          household_id: string;
+          id?: string;
+          local_date: string;
+          note?: string | null;
+          user_id?: string;
+        };
+        Update: {
+          amount_minor?: number;
+          created_at?: string;
+          goal_id?: string;
+          household_id?: string;
+          id?: string;
+          local_date?: string;
+          note?: string | null;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'goal_contributions_household_id_goal_id_fkey';
+            columns: ['household_id', 'goal_id'];
+            isOneToOne: false;
+            referencedRelation: 'goals';
+            referencedColumns: ['household_id', 'id'];
+          },
+        ];
+      };
+      goals: {
+        Row: {
+          account_id: string | null;
+          archived_at: string | null;
+          created_at: string;
+          deadline: string | null;
+          household_id: string;
+          id: string;
+          is_shared: boolean;
+          name: string;
+          priority: number;
+          target_minor: number;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id?: string | null;
+          archived_at?: string | null;
+          created_at?: string;
+          deadline?: string | null;
+          household_id: string;
+          id?: string;
+          is_shared?: boolean;
+          name: string;
+          priority?: number;
+          target_minor: number;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          account_id?: string | null;
+          archived_at?: string | null;
+          created_at?: string;
+          deadline?: string | null;
+          household_id?: string;
+          id?: string;
+          is_shared?: boolean;
+          name?: string;
+          priority?: number;
+          target_minor?: number;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'goals_household_id_account_id_fkey';
+            columns: ['household_id', 'account_id'];
+            isOneToOne: false;
+            referencedRelation: 'accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'goals_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'goals_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
       household_invites: {
         Row: {
           accepted_at: string | null;
@@ -693,6 +803,46 @@ export type Database = {
           },
         ];
       };
+      price_alerts: {
+        Row: {
+          created_at: string;
+          household_id: string;
+          id: number;
+          transaction_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          household_id: string;
+          id?: never;
+          transaction_id: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          household_id?: string;
+          id?: never;
+          transaction_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'price_alerts_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'price_alerts_household_id_transaction_id_fkey';
+            columns: ['household_id', 'transaction_id'];
+            isOneToOne: false;
+            referencedRelation: 'transactions';
+            referencedColumns: ['household_id', 'id'];
+          },
+        ];
+      };
       profiles: {
         Row: {
           created_at: string;
@@ -701,6 +851,8 @@ export type Database = {
           household_id: string;
           id: string;
           notify_budget_telegram: boolean;
+          notify_digest_telegram: boolean;
+          notify_recurring_telegram: boolean;
           role: Database['public']['Enums']['household_role'];
           updated_at: string;
           user_id: string;
@@ -713,6 +865,8 @@ export type Database = {
           household_id: string;
           id?: string;
           notify_budget_telegram?: boolean;
+          notify_digest_telegram?: boolean;
+          notify_recurring_telegram?: boolean;
           role?: Database['public']['Enums']['household_role'];
           updated_at?: string;
           user_id: string;
@@ -724,6 +878,8 @@ export type Database = {
           household_id?: string;
           id?: string;
           notify_budget_telegram?: boolean;
+          notify_digest_telegram?: boolean;
+          notify_recurring_telegram?: boolean;
           role?: Database['public']['Enums']['household_role'];
           updated_at?: string;
           user_id?: string;
@@ -888,6 +1044,166 @@ export type Database = {
           },
           {
             foreignKeyName: 'receipts_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
+      recurring_occurrences: {
+        Row: {
+          amount_minor: number;
+          created_at: string;
+          currency: string;
+          due_date: string;
+          household_id: string;
+          id: string;
+          payment_id: string;
+          resolved_at: string | null;
+          resolved_by: string | null;
+          seq: number;
+          status: string;
+          transaction_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor: number;
+          created_at?: string;
+          currency: string;
+          due_date: string;
+          household_id: string;
+          id?: string;
+          payment_id: string;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          seq: number;
+          status?: string;
+          transaction_id?: string | null;
+        };
+        Update: {
+          amount_minor?: number;
+          created_at?: string;
+          currency?: string;
+          due_date?: string;
+          household_id?: string;
+          id?: string;
+          payment_id?: string;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          seq?: number;
+          status?: string;
+          transaction_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'recurring_occurrences_household_id_payment_id_fkey';
+            columns: ['household_id', 'payment_id'];
+            isOneToOne: false;
+            referencedRelation: 'recurring_payments';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'recurring_occurrences_household_id_transaction_id_fkey';
+            columns: ['household_id', 'transaction_id'];
+            isOneToOne: false;
+            referencedRelation: 'transactions';
+            referencedColumns: ['household_id', 'id'];
+          },
+        ];
+      };
+      recurring_payments: {
+        Row: {
+          account_id: string;
+          active: boolean;
+          amount_minor: number;
+          anchor_date: string;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          frequency: string;
+          household_id: string;
+          id: string;
+          interval_count: number;
+          is_shared: boolean;
+          merchant: string | null;
+          name: string;
+          next_due: string;
+          next_seq: number;
+          remind: boolean;
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id: string;
+          active?: boolean;
+          amount_minor: number;
+          anchor_date: string;
+          category_id?: string | null;
+          created_at?: string;
+          currency?: string;
+          frequency?: string;
+          household_id: string;
+          id?: string;
+          interval_count?: number;
+          is_shared?: boolean;
+          merchant?: string | null;
+          name: string;
+          next_due?: string;
+          next_seq?: number;
+          remind?: boolean;
+          type?: Database['public']['Enums']['transaction_type'];
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          account_id?: string;
+          active?: boolean;
+          amount_minor?: number;
+          anchor_date?: string;
+          category_id?: string | null;
+          created_at?: string;
+          currency?: string;
+          frequency?: string;
+          household_id?: string;
+          id?: string;
+          interval_count?: number;
+          is_shared?: boolean;
+          merchant?: string | null;
+          name?: string;
+          next_due?: string;
+          next_seq?: number;
+          remind?: boolean;
+          type?: Database['public']['Enums']['transaction_type'];
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'recurring_payments_household_id_account_id_fkey';
+            columns: ['household_id', 'account_id'];
+            isOneToOne: false;
+            referencedRelation: 'accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'recurring_payments_household_id_category_id_fkey';
+            columns: ['household_id', 'category_id'];
+            isOneToOne: false;
+            referencedRelation: 'categories';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'recurring_payments_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'recurring_payments_household_id_user_id_fkey';
             columns: ['household_id', 'user_id'];
             isOneToOne: false;
             referencedRelation: 'profiles';
@@ -1270,9 +1586,38 @@ export type Database = {
       };
       bot_claim_update: { Args: { p_update_id: number }; Returns: boolean };
       bot_defer_job: { Args: { p_job_id: number; p_until: string }; Returns: undefined };
+      bot_digest_recipients: {
+        Args: { p_household_id: string };
+        Returns: {
+          telegram_user_id: number;
+          user_id: string;
+        }[];
+      };
       bot_finish_job: { Args: { p_error?: string; p_job_id: number }; Returns: undefined };
+      bot_recurring_reminder: {
+        Args: { p_occurrence_id: string };
+        Returns: {
+          amount_minor: number;
+          currency: string;
+          due_date: string;
+          household_id: string;
+          name: string;
+          occurrence_id: string;
+          payment_id: string;
+          telegram_user_id: number;
+          type: Database['public']['Enums']['transaction_type'];
+          user_id: string;
+        }[];
+      };
       bot_release_update: { Args: { p_update_id: number }; Returns: undefined };
       bot_resolve_telegram_user: { Args: { p_telegram_user_id: number }; Returns: string };
+      bot_run_schedules: {
+        Args: { p_now?: string };
+        Returns: {
+          digests: number;
+          occurrences: number;
+        }[];
+      };
       budget_status: {
         Args: { p_from: string; p_household_id: string; p_to: string };
         Returns: {
@@ -1291,6 +1636,7 @@ export type Database = {
         Args: { p_budget_id: string; p_level: string; p_local_date: string; p_month: string };
         Returns: boolean;
       };
+      claim_price_alert: { Args: { p_transaction_id: string }; Returns: boolean };
       confirm_receipt: {
         Args: {
           p_account_id: string;
@@ -1593,6 +1939,24 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      list_goals: {
+        Args: { p_household_id: string };
+        Returns: {
+          account_id: string;
+          archived_at: string;
+          contributions: number;
+          created_at: string;
+          deadline: string;
+          id: string;
+          is_shared: boolean;
+          last_contribution_on: string;
+          name: string;
+          priority: number;
+          saved_minor: number;
+          target_minor: number;
+          user_id: string;
+        }[];
+      };
       my_households: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -1613,6 +1977,8 @@ export type Database = {
           default_account_id: string;
           display_name: string;
           notify_budget_telegram: boolean;
+          notify_digest_telegram: boolean;
+          notify_recurring_telegram: boolean;
           role: Database['public']['Enums']['household_role'];
         }[];
       };
@@ -1628,6 +1994,59 @@ export type Database = {
           category_id: string;
           total_minor: number;
           tx_count: number;
+          type: Database['public']['Enums']['transaction_type'];
+        }[];
+      };
+      record_recurring_occurrence: {
+        Args: {
+          p_account_id?: string;
+          p_amount_minor?: number;
+          p_local_date?: string;
+          p_occurrence_id: string;
+        };
+        Returns: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          deleted_at: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          is_shared: boolean;
+          local_date: string;
+          merchant: string | null;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          receipt_id: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transactions';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      recurring_commitments: {
+        Args: { p_from: string; p_household_id: string; p_to: string };
+        Returns: {
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string;
+          currency: string;
+          due_date: string;
+          occurrence_id: string;
+          payment_id: string;
           type: Database['public']['Enums']['transaction_type'];
         }[];
       };
@@ -1659,6 +2078,15 @@ export type Database = {
       set_current_household: { Args: { p_household_id: string }; Returns: undefined };
       set_default_account: {
         Args: { p_account_id: string; p_household_id: string };
+        Returns: undefined;
+      };
+      set_notification_prefs: {
+        Args: {
+          p_budget?: boolean;
+          p_digest?: boolean;
+          p_household_id: string;
+          p_recurring?: boolean;
+        };
         Returns: undefined;
       };
       set_receipt_parse: {
@@ -1705,6 +2133,7 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      skip_recurring_occurrence: { Args: { p_occurrence_id: string }; Returns: undefined };
       touch_merchant_rule: { Args: { p_rule_id: string }; Returns: undefined };
       undo_last_action: {
         Args: { p_household_id: string };
@@ -1884,7 +2313,8 @@ export type Database = {
       fx_rate_source: 'nbu' | 'manual';
       household_role: 'owner' | 'member';
       telegram_link_status: 'active' | 'revoked';
-      transaction_source: 'manual' | 'telegram_text' | 'receipt' | 'import' | 'telegram_voice';
+      transaction_source:
+        'manual' | 'telegram_text' | 'receipt' | 'import' | 'telegram_voice' | 'recurring';
       transaction_type: 'expense' | 'income';
     };
     CompositeTypes: {
@@ -2003,7 +2433,14 @@ export const Constants = {
       fx_rate_source: ['nbu', 'manual'],
       household_role: ['owner', 'member'],
       telegram_link_status: ['active', 'revoked'],
-      transaction_source: ['manual', 'telegram_text', 'receipt', 'import', 'telegram_voice'],
+      transaction_source: [
+        'manual',
+        'telegram_text',
+        'receipt',
+        'import',
+        'telegram_voice',
+        'recurring',
+      ],
       transaction_type: ['expense', 'income'],
     },
   },
