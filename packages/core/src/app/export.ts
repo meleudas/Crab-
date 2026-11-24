@@ -186,7 +186,7 @@ export function createExportService(repo: FinanceRepository, clock: () => Instan
     };
     // Перекази не мають категорії й завжди спільні: з фільтром категорії чи «особисті» їх немає.
     const withTransfers = !categoryIds && query.isShared !== false;
-    const [transactions, transfers, totals] = await Promise.all([
+    const [transactions, allTransfers, totals] = await Promise.all([
       repo.listTransactions(filter),
       withTransfers
         ? repo.listTransfers({
@@ -207,6 +207,10 @@ export function createExportService(repo: FinanceRepository, clock: () => Instan
         ...(query.isShared !== undefined ? { isShared: query.isShared } : {}),
       }),
     ]);
+    // фільтр «учасник» — і для переказів (автор переказу)
+    const transfers = query.userId
+      ? allTransfers.filter((t) => t.userId === query.userId)
+      : allTransfers;
     const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? '';
     const base = household.settings.baseCurrency;
     const source = (s: TransactionSource) => L.sources[s] ?? s;

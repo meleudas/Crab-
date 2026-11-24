@@ -163,6 +163,11 @@ describe('фаза 8: аналітика', () => {
     expect(other.summary.transactionCount).toBe(0);
     const onUsd = await svc.analytics.dashboard({ ...q, accountId: usd.id });
     expect(onUsd.summary.transactionCount).toBe(0);
+    // експорт з фільтром учасника не підмішує чужі перекази
+    const mine = await svc.exports.file({ ...q, userId: 'user-1' }, 'csv', 'en');
+    expect(mine.rows).toBe(5);
+    const nobody = await svc.exports.file({ ...q, userId: 'someone-else' }, 'csv', 'en');
+    expect(nobody.rows).toBe(0);
   });
 
   it('експорт CSV: обраний період, BOM, «;» і кома для uk, перекази, захист від формул', async () => {

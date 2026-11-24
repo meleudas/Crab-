@@ -232,3 +232,27 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 - `private.schedule_recurring(now)` — pg_cron `schedule-recurring` (`3 * * * *`); `private.enqueue_weekly_digests(now)` — `weekly-digests` (`7 * * * *`, неділя з 19:00 за часом household). `public.bot_run_schedules(now)` (лише service_role) запускає обидва — для оточень без pg_cron.
 - `bot_recurring_reminder(occ)`, `bot_digest_recipients(hid)`, `claim_price_alert(tx)` + таблиця `price_alerts` (одне попередження на транзакцію і отримувача).
 - `profiles.notify_recurring_telegram`, `profiles.notify_digest_telegram` (+ `notify_budget_telegram` для алертів і змін цін); `set_notification_prefs(hid, budget?, recurring?, digest?)`; `my_member_settings` повертає всі три.
+
+## Фаза 8: аналітика, експорт, Realtime
+
+Міграція `20261125010000_phase8_analytics_realtime.sql`, тести — `supabase/tests/database/13_analytics.test.sql` (SQL-перевірка агрегатів проти сирих сум, конвертація, RLS) і `packages/supabase/src/analytics.integration.test.ts` (5 графіків дашборда проти сирих рядків таблиць, експорт понад 1000 рядків, Realtime).
+
+### Агрегати (усі `security invoker`, крім net worth)
+
+- `private.display_rate(hid, from, to, date)` — курс для показу: ручний курс household, інакше НБУ на дату (крос-курс через UAH); null — курсу немає.
+- `private.analytics_rows(hid, from, to, currency, account?, category_ids?, user_id?, is_shared?)` — видимі користувачеві (RLS) операції періоду з сумою у валюті показу: `base_amount_minor`, перерахований за курсом на дату операції (half-even, `private.convert_minor`); без курсу — `null`.
+- `analytics_totals(..., bucket 'day' | 'month' | 'period')` → `bucket, type, category_id, total_minor, tx_count, missing_count`. Місяць — бюджетний (`private.budget_month_of` з `month_start_day`). Перевірки: `to > from`, період ≤ 800 днів, коректний bucket (інакше 22023).
+- `analytics_merchants(..., limit)` — топ продавців витрат: групування за `lower(btrim(merchant))`, назва — з останнього запису.
+- `net_worth_series(hid, dates[], currency)` — `security definer` з перевіркою членства, ≤ 60 дат: баланс кожного активного рахунку на дату (opening + операції + перекази з `local_date ≤ дата`) і його вартість у валюті показу за курсом на дату (`null` — курсу немає).
+- `analytics_currencies(hid)` — валюти перемикача: базова, валюти рахунків, валюти зі свіжим (14 днів) курсом НБУ.
+- Довідник `currencies` доповнено `PLN`.
+
+Ядро складає з цього дашборд (`services.analytics.dashboard`): один запит по місяцях за 13 місяців (cashflow 12 міс., MoM, YoY), один по днях за 2 місяці (накопичено проти попереднього), топ продавців, net worth на кінець кожного з 12 місяців. Власної арифметики над транзакціями ядро не робить.
+
+### Експорт
+
+`services.exports.file(query, 'csv' | 'xlsx', locale)` — таблиці з `listTransactions` / `listTransfers` (з пагінацією по 1000 рядків — ліміт PostgREST `max_rows`). XLSX будується без залежностей (`packages/core/src/export`: ZIP STORE + SpreadsheetML). Колонки «Операцій»: дата, тип, сума (зі знаком), валюта, сума в базовій валюті, базова валюта, рахунок, на рахунок, сума зарахування, категорія «Батьківська › Дочірня», продавець, нотатка, автор, видимість, джерело.
+
+### Realtime
+
+Публікація `supabase_realtime` (створюється, якщо її немає) містить: `transactions, transfers, accounts, categories, budgets, budget_limits, goals, goal_contributions, recurring_payments, recurring_occurrences, receipts, profiles, households`. Web підписується одним каналом на household (`household_id=eq.<id>`, для `households` — `id`); Realtime застосовує RLS, тож учасник не отримує подій про чужі особисті записи. Порт у ядрі — `LiveUpdates` (`createMemoryLiveUpdates` для тестів), адаптер — `createSupabaseLiveUpdates(client)`.
