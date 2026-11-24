@@ -6,9 +6,11 @@ import { useCurrentHousehold } from './lib/household';
 import { AccountsPage } from './pages/AccountsPage';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
+import { GoalsPage } from './pages/GoalsPage';
 import { LoginPage } from './pages/LoginPage';
 import { InvitePage, OnboardingPage } from './pages/OnboardingPage';
 import { ReceiptsPage } from './pages/ReceiptsPage';
+import { RecurringPage } from './pages/RecurringPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { TransfersPage } from './pages/TransfersPage';
@@ -47,6 +49,8 @@ export function App() {
         <Route path="/transfers" element={<TransfersPage />} />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/budgets" element={<BudgetsPage />} />
+        <Route path="/goals" element={<GoalsPage />} />
+        <Route path="/payments" element={<RecurringPage />} />
         <Route path="/receipts" element={<ReceiptsPage />} />
         <Route path="/categories" element={<CategoriesPage />} />
         <Route path="/settings" element={<SettingsPage />} />

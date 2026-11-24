@@ -13,6 +13,8 @@ export const keys = {
   members: (hid: string) => ['members', hid] as const,
   receipts: (hid: string) => ['receipts', hid] as const,
   aiUsage: (hid: string) => ['aiUsage', hid] as const,
+  goals: (hid: string) => ['goals', hid] as const,
+  recurring: (hid: string) => ['recurring', hid] as const,
 };
 
 export function useAccounts(hid: string) {
@@ -44,6 +46,8 @@ export function invalidateMoney(queryClient: QueryClient, hid: string): Promise<
       keys.netWorth(hid),
       keys.budgets(hid),
       keys.receipts(hid),
+      keys.goals(hid),
+      keys.recurring(hid),
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
   );
 }

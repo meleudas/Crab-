@@ -11,7 +11,8 @@ import { ServicesProvider } from '../lib/services';
 export const NOW = '2026-11-24T08:00:00Z';
 
 export function memoryServices(fxRates?: Record<string, string>) {
-  const repo = createMemoryRepository(fxRates ? { fxRates } : {});
+  const clock = () => NOW;
+  const repo = createMemoryRepository(fxRates ? { fxRates, clock } : { clock });
   return { repo, services: createFinanceServices(repo, () => NOW) };
 }
 

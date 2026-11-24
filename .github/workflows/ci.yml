@@ -67,7 +67,7 @@ jobs:
           eval "$(pnpm exec supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY|JWT_SECRET)=')"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           SUPABASE_JWT_SECRET="$JWT_SECRET" \
-            pnpm exec vitest run --project node packages/supabase apps/bot/src/supabase-backend.integration.test.ts apps/bot/src/supabase-ai.integration.test.ts apps/bot/src/supabase-receipts.integration.test.ts apps/bot/src/supabase-planning.integration.test.ts
+            pnpm exec vitest run --project integration
       - name: Generated DB types are up to date
         run: |
           pnpm db:types

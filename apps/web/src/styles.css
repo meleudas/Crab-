@@ -786,3 +786,107 @@ p.field-error {
     grid-template-columns: 1fr;
   }
 }
+
+/* Фаза 7: цілі, регулярні платежі, резерв бюджету */
+.goals {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.goal .bar {
+  height: 10px;
+  border-radius: 5px;
+}
+.goal.achieved .bar span,
+.goal.on_track .bar span {
+  background: var(--income);
+}
+.goal.behind .bar span,
+.goal.no_savings .bar span {
+  background: #f79009;
+}
+.goal.overdue .bar span {
+  background: var(--danger);
+}
+.status.on_track,
+.status.achieved {
+  color: var(--income);
+}
+.status.behind {
+  color: #b54708;
+}
+.status.overdue {
+  color: var(--danger);
+}
+.goal-budget-foot,
+.goal .budget-foot {
+  flex-wrap: wrap;
+}
+.goal-savings {
+  font-weight: 600;
+}
+.plain-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.inline-form {
+  margin-top: 8px;
+  align-items: flex-end;
+}
+.payments-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.payments-list > li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.payments-list > li:last-child {
+  border-bottom: 0;
+}
+.payments-list .actions {
+  margin-left: auto;
+  display: flex;
+  gap: 10px;
+}
+.payments-list .paused {
+  opacity: 0.6;
+}
+.budget .committed {
+  color: #b54708;
+}
+.budget .bar .committed-part {
+  background: repeating-linear-gradient(
+    45deg,
+    #f7900966,
+    #f7900966 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+.bar.stacked {
+  display: flex;
+}
+.bar.stacked span {
+  border-radius: 0;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

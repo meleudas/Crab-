@@ -10,7 +10,19 @@ export default defineConfig({
         test: {
           name: 'node',
           include: ['packages/**/*.test.ts', 'apps/bot/**/*.test.ts'],
+          exclude: ['**/*.integration.test.ts', '**/node_modules/**'],
           environment: 'node',
+        },
+      },
+      {
+        extends: true,
+        test: {
+          // Проти одного локального Supabase: бот розбирає спільну чергу задач (claim_jobs),
+          // тож паралельні файли крали б задачі один в одного — запускаємо послідовно.
+          name: 'integration',
+          include: ['packages/**/*.integration.test.ts', 'apps/bot/**/*.integration.test.ts'],
+          environment: 'node',
+          fileParallelism: false,
         },
       },
       {
