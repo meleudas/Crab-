@@ -112,9 +112,121 @@ export type Database = {
           },
         ];
       };
-      budgets: {
+      bot_drafts: {
+        Row: {
+          awaiting: string | null;
+          chat_id: number;
+          created_at: string;
+          expires_at: string;
+          household_id: string;
+          id: number;
+          kind: string;
+          message_id: number | null;
+          payload: NonNullable<Json>;
+          result_id: string | null;
+          status: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          awaiting?: string | null;
+          chat_id: number;
+          created_at?: string;
+          expires_at?: string;
+          household_id: string;
+          id?: never;
+          kind: string;
+          message_id?: number | null;
+          payload?: NonNullable<Json>;
+          result_id?: string | null;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          awaiting?: string | null;
+          chat_id?: number;
+          created_at?: string;
+          expires_at?: string;
+          household_id?: string;
+          id?: never;
+          kind?: string;
+          message_id?: number | null;
+          payload?: NonNullable<Json>;
+          result_id?: string | null;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'bot_drafts_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bot_drafts_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
+      budget_limits: {
         Row: {
           amount_minor: number;
+          budget_id: string;
+          created_at: string;
+          created_by: string | null;
+          household_id: string;
+          id: string;
+          month: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor: number;
+          budget_id: string;
+          created_at?: string;
+          created_by?: string | null;
+          household_id: string;
+          id?: string;
+          month: string;
+          updated_at?: string;
+        };
+        Update: {
+          amount_minor?: number;
+          budget_id?: string;
+          created_at?: string;
+          created_by?: string | null;
+          household_id?: string;
+          id?: string;
+          month?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'budget_limits_household_id_budget_id_fkey';
+            columns: ['household_id', 'budget_id'];
+            isOneToOne: false;
+            referencedRelation: 'budgets';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'budget_limits_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      budgets: {
+        Row: {
           category_id: string | null;
           created_at: string;
           created_by: string | null;
@@ -126,7 +238,6 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          amount_minor: number;
           category_id?: string | null;
           created_at?: string;
           created_by?: string | null;
@@ -137,7 +248,6 @@ export type Database = {
           warn_pct?: number;
         };
         Update: {
-          amount_minor?: number;
           category_id?: string | null;
           created_at?: string;
           created_by?: string | null;
@@ -399,6 +509,7 @@ export type Database = {
       profiles: {
         Row: {
           created_at: string;
+          default_account_id: string | null;
           display_name: string;
           household_id: string;
           id: string;
@@ -409,6 +520,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           created_at?: string;
+          default_account_id?: string | null;
           display_name: string;
           household_id: string;
           id?: string;
@@ -418,6 +530,7 @@ export type Database = {
         };
         Update: {
           created_at?: string;
+          default_account_id?: string | null;
           display_name?: string;
           household_id?: string;
           id?: string;
@@ -426,6 +539,13 @@ export type Database = {
           user_id?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: 'profiles_default_account_fk';
+            columns: ['household_id', 'default_account_id'];
+            isOneToOne: false;
+            referencedRelation: 'accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
           {
             foreignKeyName: 'profiles_household_id_fkey';
             columns: ['household_id'];
@@ -773,12 +893,16 @@ export type Database = {
           fx_rate_source: Database['public']['Enums']['fx_rate_source'];
         }[];
       };
+      bot_claim_update: { Args: { p_update_id: number }; Returns: boolean };
+      bot_release_update: { Args: { p_update_id: number }; Returns: undefined };
+      bot_resolve_telegram_user: { Args: { p_telegram_user_id: number }; Returns: string };
       budget_status: {
         Args: { p_from: string; p_household_id: string; p_to: string };
         Returns: {
           amount_minor: number;
           budget_id: string;
           category_id: string;
+          limit_month: string;
           remaining_minor: number;
           spent_minor: number;
           status: string;
@@ -987,6 +1111,14 @@ export type Database = {
           time_zone: string;
         }[];
       };
+      my_member_settings: {
+        Args: { p_household_id: string };
+        Returns: {
+          default_account_id: string;
+          display_name: string;
+          role: Database['public']['Enums']['household_role'];
+        }[];
+      };
       period_summary: {
         Args: {
           p_account_id?: string;
@@ -1004,7 +1136,26 @@ export type Database = {
       };
       restore_household: { Args: { p_household_id: string }; Returns: undefined };
       revoke_household_invite: { Args: { p_invite_id: string }; Returns: undefined };
+      set_budget_limit: {
+        Args: {
+          p_amount_minor: number;
+          p_category_id: string;
+          p_household_id: string;
+          p_month: string;
+          p_warn_pct?: number;
+        };
+        Returns: {
+          amount_minor: number;
+          budget_id: string;
+          month: string;
+          warn_pct: number;
+        }[];
+      };
       set_current_household: { Args: { p_household_id: string }; Returns: undefined };
+      set_default_account: {
+        Args: { p_account_id: string; p_household_id: string };
+        Returns: undefined;
+      };
       undo_last_action: {
         Args: { p_household_id: string };
         Returns: {
@@ -1038,6 +1189,13 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      undo_last_entry: {
+        Args: { p_household_id: string };
+        Returns: {
+          entity_id: string;
+          entity_type: string;
+        }[];
       };
       undo_transaction: {
         Args: { p_transaction_id: string };
