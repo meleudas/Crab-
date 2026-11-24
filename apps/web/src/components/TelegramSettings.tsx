@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { errorMessage, useI18n } from '../i18n';
 import { useHousehold } from '../lib/household';
-import { useAccounts } from '../lib/queries';
+import { useAccounts, useCategories } from '../lib/queries';
 import { useServices } from '../lib/services';
 import { ErrorBanner, Field } from './Field';
 
 const telegramKey = ['telegram'] as const;
 const settingsKey = (hid: string) => ['memberSettings', hid] as const;
+const rulesKey = (hid: string) => ['categoryRules', hid] as const;
 
 /** Розділ «Telegram-бот» у налаштуваннях: привʼязка deep-link і рахунок бота за замовчуванням. */
 export function TelegramSettings({ botUsername }: { botUsername: string | undefined }) {
@@ -40,9 +41,15 @@ export function TelegramSettings({ botUsername }: { botUsername: string | undefi
     onSuccess: () => queryClient.invalidateQueries({ queryKey: settingsKey(household.id) }),
   });
 
+  const setAlerts = useMutation({
+    mutationFn: (enabled: boolean) =>
+      services.households.setBudgetNotifications(household.id, enabled),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: settingsKey(household.id) }),
+  });
+
   const linked = current.data;
   const active = (accounts.data ?? []).filter((a) => !a.archived && a.isActive);
-  const error = create.error ?? unlink.error ?? setDefault.error;
+  const error = create.error ?? unlink.error ?? setDefault.error ?? setAlerts.error;
 
   return (
     <section className="card" aria-label={t('telegram.title')}>
@@ -114,7 +121,77 @@ export function TelegramSettings({ botUsername }: { botUsername: string | undefi
         </select>
       </Field>
       <p className="muted small">{t('telegram.defaultAccountHint')}</p>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={settings.data?.budgetAlerts ?? true}
+          disabled={!settings.data || setAlerts.isPending}
+          onChange={(e) => {
+            setAlerts.mutate(e.target.checked);
+          }}
+        />{' '}
+        {t('telegram.budgetAlerts')}
+      </label>
+      <p className="muted small">{t('telegram.budgetAlertsHint')}</p>
       <ErrorBanner message={error ? errorMessage(t, error) : null} />
+      <CategoryRules />
     </section>
+  );
+}
+
+/** Мої правила «слово → категорія» (навчання бота на виправленнях, фаза 5). */
+function CategoryRules() {
+  const { t } = useI18n();
+  const household = useHousehold();
+  const services = useServices();
+  const queryClient = useQueryClient();
+  const categories = useCategories(household.id);
+  const rules = useQuery({
+    queryKey: rulesKey(household.id),
+    queryFn: () => services.categories.rules(household.id),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => services.categories.deleteRule(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: rulesKey(household.id) }),
+  });
+  const byId = new Map((categories.data ?? []).map((c) => [c.id, c]));
+  const label = (id: string) => {
+    const c = byId.get(id);
+    if (!c) return '—';
+    const parent = c.parentId ? byId.get(c.parentId) : undefined;
+    return parent ? `${parent.name} › ${c.name}` : c.name;
+  };
+  const list = rules.data ?? [];
+  return (
+    <div className="rules" aria-label={t('telegram.rules')}>
+      <h3>{t('telegram.rules')}</h3>
+      <p className="muted small">{t('telegram.rulesHint')}</p>
+      {list.length === 0 ? (
+        <p className="muted">{t('telegram.rulesEmpty')}</p>
+      ) : (
+        <ul className="rule-list">
+          {list.map((r) => (
+            <li key={r.id}>
+              <span>
+                «{r.pattern}» → <strong>{label(r.categoryId)}</strong>
+              </span>
+              <span className="muted small">{t('telegram.ruleUsed', { count: r.hits })}</span>
+              <button
+                type="button"
+                className="link"
+                aria-label={`${t('telegram.ruleDelete')} «${r.pattern}»`}
+                disabled={remove.isPending}
+                onClick={() => {
+                  remove.mutate(r.id);
+                }}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorBanner message={remove.error ? errorMessage(t, remove.error) : null} />
+    </div>
   );
 }

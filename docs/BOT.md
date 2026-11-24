@@ -1,6 +1,6 @@
-# Telegram-бот Crab (фаза 4)
+# Telegram-бот Crab (фази 4–5)
 
-Бот для швидкого ручного введення витрат, доходів і переказів з телефона, без AI. Код: `apps/bot`. Бот використовує ті самі сервіси ядра (`@crab/core`) і адаптер (`@crab/supabase`), що й web, тож валідація, курси, бюджети й undo однакові в обох каналах.
+Бот для швидкого введення витрат, доходів і переказів з телефона: текстом за ручним форматом, вільним текстом або голосом (AI, фаза 5) з обовʼязковою карткою перед збереженням, плюс push-алерти бюджетів. Код: `apps/bot`. Бот використовує ті самі сервіси ядра (`@crab/core`) і адаптер (`@crab/supabase`), що й web, тож валідація, курси, бюджети й undo однакові в обох каналах.
 
 ## Що потрібно від власника (один раз)
 
@@ -12,6 +12,8 @@
 | **Service role key**                       | Там само (`service_role`)                                                                                       | `SUPABASE_SERVICE_ROLE_KEY` у `.env` бота                                                                                   |
 | **Секрет webhook**                         | Будь-який випадковий рядок `[A-Za-z0-9_-]{1,256}`                                                               | `TELEGRAM_WEBHOOK_SECRET`                                                                                                   |
 | **Публічний HTTPS-URL** (лише для webhook) | Хостинг бота (Fly.io, Railway, VPS тощо)                                                                        | `TELEGRAM_WEBHOOK_URL=https://<домен>/telegram/webhook`                                                                     |
+| **Ключ OpenAI** (фаза 5)                   | platform.openai.com → API keys                                                                                  | `OPENAI_API_KEY` (секрет Edge Function / `.env` бота). Без нього — лише правила, голосові недоступні                        |
+| **Секрет notifier** (фаза 5)               | Будь-який випадковий рядок                                                                                      | `CRAB_NOTIFIER_SECRET` (секрет функції) **і** Vault-секрет `crab_notifier_secret`                                           |
 
 Без справжнього токена все розробляється й тестується з фейковим Telegram (див. «Тести»). Секрети живуть лише в `.env` / змінних хостингу. У репозиторії є тільки `.env.example`.
 
@@ -46,6 +48,49 @@ pnpm --filter @crab/bot start   # BOT_MODE=polling — long polling, публі�
 - **Картка перед збереженням.** Текст розбирається (`parseEntryText` у ядрі) у чернетку (`bot_drafts`), і бот показує картку з кнопками «✅ Зберегти», «✏️ Змінити» і «❌ Скасувати». У БД нічого не записується до «Зберегти».
 - **Курс.** Якщо для валютної витрати немає курсу НБУ на дату, бот питає «скільки UAH за 1 USD» і зберігає з цим ручним курсом.
 
+## Фаза 5: AI, голос, навчання, алерти
+
+- **AI-розбір** (`@crab/ai`, провайдер OpenAI за інтерфейсом `AiProvider`). Спершу працюють правила ядра. Прості записи (`кава 65`: до 3 слів, точна сума й категорія) до AI не йдуть. Решта йде в LLM зі строгою JSON-схемою (`temperature 0`, промпт `entry-v1`). Відповідь перевіряється: сума має бути в тексті (інакше береться сума з правил і картка просить «⚠️ Перевірте суму»), «1,250» лишається неоднозначним, дата й валюта з правил мають пріоритет, тип категорії має відповідати типу запису. Невалідна відповідь → 1 повтор → правила. Недоступний AI → правила і примітка в картці.
+- **Завжди картка.** Записи, розібрані AI, зберігаються лише кнопкою «✅ Зберегти», навіть за 100% впевненості (SPEC §13 п. 27). Картка показує «✨ Розпізнано AI · впевненість N%» і «Місце: …».
+- **Голосові** (до 2 хв): «🎙 Слухаю…» → транскрипція (`gpt-4o-mini-transcribe`) → той самий розбір → картка з текстом розпізнавання. Джерело запису — `telegram_voice`.
+- **Фото** — поки підказка: чеки зʼявляться у фазі 6.
+- **Навчання категорій.** Якщо в картці змінити запропоновану категорію і зберегти, бот запамʼятовує «слово → категорія» (`merchant_rules`, лише для вас: «🧠 Запамʼятав: «кава» → …»). Наступного разу правило має пріоритет над AI («🧠 Категорія з вашого правила»). Список і видалення — у web → Налаштування → Telegram.
+- **Журнал AI** (`llm_calls`): модель, версія промпту, токени, вартість (USD), затримка, статус, прийнято/виправлено. Це для оцінки якості й вартості, сам текст не зберігається.
+- **Push-алерти бюджетів.** Тригер на транзакціях ставить задачу `budget_check` у `private.jobs` (одна на household і день). Бот розбирає чергу після кожного збереження, а pg_cron щохвилини будить функцію (`POST …/notify`). Для кожного учасника з Telegram бюджети рахуються від його імені (лише видимі йому витрати). Кожен рівень надсилається раз на бюджетний місяць і не частіше 1 разу на день на бюджет (`budget_alerts`). Алерт, уже показаний у картці збереження, повторно не надсилається. Вимкнути можна в web → Налаштування → Telegram.
+
+### Деплой як Supabase Edge Function
+
+```bash
+pnpm --filter @crab/bot build:edge            # esbuild → supabase/functions/telegram-bot/bundle.js (не в git)
+pnpm exec supabase link --project-ref <ref>
+pnpm exec supabase secrets set TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... \
+  CRAB_JWT_SECRET=<JWT secret проєкту> CRAB_NOTIFIER_SECRET=... OPENAI_API_KEY=...
+pnpm exec supabase functions deploy telegram-bot --no-verify-jwt
+# вебхук Telegram:
+curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -d url=https://<ref>.supabase.co/functions/v1/telegram-bot/telegram/webhook \
+  -d secret_token=<TELEGRAM_WEBHOOK_SECRET>
+```
+
+`SUPABASE_URL`, `SUPABASE_ANON_KEY` і `SUPABASE_SERVICE_ROLE_KEY` Edge Function отримує автоматично. Імена з префіксом `SUPABASE_` для власних секретів зарезервовані, тому JWT secret передається як `CRAB_JWT_SECRET`.
+
+Щоб pg_cron будив notifier, додайте два секрети у Vault (SQL Editor):
+
+```sql
+select vault.create_secret('https://<ref>.supabase.co/functions/v1/telegram-bot/notify', 'crab_notifier_url');
+select vault.create_secret('<CRAB_NOTIFIER_SECRET>', 'crab_notifier_secret');
+```
+
+Без них алерти все одно надсилаються після кожного збереження в боті, а з cron вони приходять і на витрати з web. Ендпоінти функції: `…/telegram/webhook`, `…/notify` (заголовок `X-Crab-Notifier-Secret`), `…/healthz`. Локально: `pnpm --filter @crab/bot start` (polling; черга алертів розбирається кожні 60 с).
+
+### Якість AI (eval)
+
+Набір із 50 фраз + 20 відкладених (`packages/ai/src/eval/phrases.ts`), критерій фази — ≥85% повністю правильних записів. У CI проганяються правила (fallback): 50/50, а на відкладеному наборі 13/20, це інформаційно. Справжню модель перевіряють так:
+
+```bash
+OPENAI_API_KEY=... pnpm --filter @crab/ai eval            # обидва набори, точність і вартість
+```
+
 ## Формат повідомлень
 
 | Повідомлення                                 | Результат                                                                        |
@@ -62,13 +107,17 @@ pnpm --filter @crab/bot start   # BOT_MODE=polling — long polling, публі�
 
 Категорії визначаються за назвою категорії household або за словником ключових слів для стандартних категорій (`сільпо` → Продукти, `uber`/`болт` → Таксі, `аптека` → Аптека…). Решта слів іде в нотатку.
 
-Команди: `/today`, `/month` (доходи, витрати, топ категорій, бюджети), `/undo` (остання витрата, дохід або переказ, 15 хв; повторний `/undo` повертає скасоване), `/account`, `/household`, `/cancel`, `/help`.
+Команди (`/undo` — перемикач, SPEC §13 п. 23): `/today`, `/month` (доходи, витрати, топ категорій, бюджети), `/undo` (остання витрата, дохід або переказ, 15 хв; повторний `/undo` повертає скасоване), `/account`, `/household`, `/cancel`, `/help`.
 
 ## Тести
 
 - `apps/bot/src/bot.test.ts` — діалоги з фейковим Telegram і памʼятью: привʼязка, картка, редагування, неоднозначна сума, валюта й курс, бюджетне попередження, перекази, `/undo`, `/today`, `/month`, `/account`, `/household`, дедуплікація, webhook-секрет, JWT.
 - `apps/bot/src/supabase-backend.integration.test.ts` — той самий бот проти локального Supabase (справжні RLS/RPC; запускається в CI з `SUPABASE_JWT_SECRET`).
 - `packages/core/src/entry/parse-entry.test.ts` — розбір тексту.
+- `apps/bot/src/bot-ai.test.ts` — фаза 5: AI-картки, голосові, фото, навчання, push-алерти, Edge-вебхук і `/notify`.
+- `apps/bot/src/supabase-ai.integration.test.ts` — AI-картка, `llm_calls`, правила, черга і push проти локального Supabase.
+- `packages/ai/src/ai.test.ts` — валідація відповіді, guardrails, повтор і fallback, eval правил, OpenAI через фейковий fetch.
+- `supabase/functions/telegram-bot/smoke.test.ts` — бандл у Deno (CI-джоб `edge`).
 
 Стенограма зразкового діалогу (згенерована тестом «зразок діалогу», `BOT_TRANSCRIPT_FILE=<файл> pnpm exec vitest run apps/bot`):
 

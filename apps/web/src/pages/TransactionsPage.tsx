@@ -216,6 +216,11 @@ export function TransactionsPage() {
                                 cat ? (parent ? `${parent.name} › ${cat.name}` : cat.name) : null,
                                 accountById.get(tx.accountId)?.name,
                                 tx.isShared ? null : t('tx.personal'),
+                                tx.source === 'telegram_voice'
+                                  ? t('tx.sourceVoice')
+                                  : tx.source === 'telegram_text'
+                                    ? t('tx.sourceTelegram')
+                                    : null,
                                 tx.note,
                               ]
                                 .filter(Boolean)

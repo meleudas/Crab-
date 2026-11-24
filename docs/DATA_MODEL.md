@@ -170,3 +170,20 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 - **`undo_last_entry(household)`** — моя остання дія з транзакцією або переказом у межах вікна undo (15 хв). Повертає `(entity_type, entity_id)`. Повторний виклик скасовує саме скасування.
 
 Тести: `08_budgets` (історія лімітів, успадкування, керування учасником), `09_bot` (резолв, дедуплікація, purge, відвʼязка, рахунок за замовчуванням, чернетки, undo переказу й транзакції, канал аудиту, cron).
+
+## Фаза 5: AI-парсер, навчання категорій, push-алерти бюджетів
+
+Міграція `20261124190000_phase5_ai.sql`.
+
+- **`transaction_source`** отримав значення `telegram_voice` (записи з голосових).
+- **`merchant_rules(household_id, user_id, pattern, category_id, source, hits)`** — персональні правила «слово → категорія», `unique (household_id, user_id, pattern)`. `pattern` має від 2 до 80 символів у нижньому регістрі. RLS: лише власні рядки (owner не бачить правил member'а), змінювати можна лише `category_id`, `source` і `hits`. RPC `learn_merchant_rule(household, pattern, category)` — upsert, категорія має бути активною в цьому household (`P0002`). `touch_merchant_rule(id)` збільшує `hits`.
+- **`llm_calls`** — журнал викликів AI: `purpose parse_entry|transcribe`, провайдер, модель, `prompt_version`, `status ok|invalid|error`, `error`, токени, `audio_seconds`, `cost_usd`, `latency_ms`, `accepted`, `corrected`. Тексту повідомлень тут немає. RLS: лише власні рядки. Оновлювати можна лише `accepted` і `corrected`.
+- **`profiles.notify_budget_telegram`** (за замовчуванням `true`). `my_member_settings` повертає ще й це поле, а `set_budget_notifications(household, enabled)` його змінює.
+- **Черга `private.jobs(kind, household_id, payload, dedupe_key, status pending|running|done|failed, attempts, available_at, locked_at, last_error)`**. Унікальний `dedupe_key` серед `pending`. Тригер `transactions_budget_check` (після insert/update витрати, коли витрачене могло зрости) ставить `budget_check` з ключем `budget_check:<household>:<local_date>`. Функції лише для service_role:
+  - `bot_claim_jobs(kind, limit)` — `for update skip locked`; «завислі» задачі (running > 5 хв) видаються повторно;
+  - `bot_finish_job(id, error)` — помилка → повтор із наростаючою затримкою, після 5 спроб → `failed`; якщо на той самий ключ уже є свіжа задача, стара закривається;
+  - `bot_budget_recipients(household)` — `(user_id, telegram_user_id)` учасників з активною привʼязкою та увімкненими алертами.
+- **`budget_alerts(household_id, budget_id, user_id, month, level warning|exceeded, local_date)`** — `unique (budget_id, user_id, month, level)` (кожен рівень раз на бюджетний місяць) і `unique (budget_id, user_id, local_date)` (не частіше 1 разу на день на бюджет). `claim_budget_alert(budget, month, level, local_date)` (security invoker) → `true`, якщо алерт новий. RLS: лише свої. Чужий бюджет → `P0002`.
+- **Розклад:** `private.kick_notifier()` щохвилини (pg_cron `kick-notifier`). Якщо є готові задачі, він через `pg_net` викликає `POST …/telegram-bot/notify` з URL і секретом із Vault (`crab_notifier_url`, `crab_notifier_secret`). Без секретів чи `pg_net` нічого не робить. `purge-jobs` щодня видаляє завершені задачі, старші за 7 днів.
+
+Тести: `10_ai_notify` (правила лише свої, нормалізація, upsert, журнал AI і його незмінність, `telegram_voice`, тригер і дедуплікація задач, повтори, гранти service_role, отримувачі й перемикач, дедуплікація алертів за рівнем, місяцем і днем, cron).
