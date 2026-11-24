@@ -4,3 +4,4 @@ dist
 coverage
 supabase/.temp
 docs/SPEC.md
+supabase/functions/**/bundle.js

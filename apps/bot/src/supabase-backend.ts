@@ -1,12 +1,11 @@
-import { createHmac } from 'node:crypto';
-import { type Json, createFinanceServices } from '@crab/core';
+import { type Json, type LocalDate, createFinanceServices } from '@crab/core';
 import {
   type CrabSupabaseClient,
   createSupabaseFinanceRepository,
   mapPostgrestError,
 } from '@crab/supabase';
 import { createClient } from '@supabase/supabase-js';
-import type { BotBackend } from './backend.js';
+import type { AlertStore, BotBackend, LlmCallStore } from './backend.js';
 import type {
   Draft,
   DraftAwaiting,
@@ -26,18 +25,24 @@ export interface SupabaseBotConfig {
   readonly tokenTtlSec?: number;
 }
 
-const b64url = (data: string | Buffer) => Buffer.from(data).toString('base64url');
+function b64url(data: string | Uint8Array): string {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 
 /**
  * HS256 JWT `role=authenticated` для користувача: усі запити бота йдуть під RLS цього
  * користувача, як і з web. `crab_channel=telegram` потрапляє в audit_log.channel.
+ * WebCrypto — однаково в Node і в Deno (Supabase Edge Functions).
  */
-export function mintUserJwt(
+export async function mintUserJwt(
   userId: string,
   secret: string,
   ttlSec = 300,
   nowSec = Math.floor(Date.now() / 1000),
-): string {
+): Promise<string> {
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const payload = b64url(
     JSON.stringify({
@@ -49,8 +54,19 @@ export function mintUserJwt(
       crab_channel: 'telegram',
     }),
   );
-  const signature = createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url');
-  return `${header}.${payload}.${signature}`;
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(`${header}.${payload}`),
+  );
+  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
 }
 
 interface DraftRow {
@@ -103,7 +119,7 @@ export function createSupabaseDraftStore(client: CrabSupabaseClient): DraftStore
             household_id: input.householdId,
             chat_id: input.chatId,
             kind: input.kind,
-            payload: { ...input.payload },
+            payload: input.payload as unknown as NonNullable<Json>,
           })
           .select(DRAFT_COLUMNS)
           .single(),
@@ -122,7 +138,7 @@ export function createSupabaseDraftStore(client: CrabSupabaseClient): DraftStore
         result_id?: string | null;
       } = {};
       if (patch.messageId !== undefined) row.message_id = patch.messageId;
-      if (patch.payload !== undefined) row.payload = { ...patch.payload };
+      if (patch.payload !== undefined) row.payload = patch.payload as unknown as NonNullable<Json>;
       if (patch.status !== undefined) row.status = patch.status;
       if (patch.awaiting !== undefined) row.awaiting = patch.awaiting;
       if (patch.resultId !== undefined) row.result_id = patch.resultId;
@@ -158,6 +174,59 @@ export function createSupabaseDraftStore(client: CrabSupabaseClient): DraftStore
   };
 }
 
+/** Журнал AI у public.llm_calls (RLS: лише свої рядки). */
+export function createSupabaseLlmCallStore(client: CrabSupabaseClient): LlmCallStore {
+  return {
+    async record(householdId, calls) {
+      if (calls.length === 0) return [];
+      const { data, error } = await client
+        .from('llm_calls')
+        .insert(
+          calls.map((c) => ({
+            household_id: householdId,
+            purpose: c.purpose,
+            provider: c.provider,
+            model: c.model,
+            prompt_version: c.promptVersion,
+            status: c.status,
+            error: c.error,
+            input_tokens: c.inputTokens,
+            output_tokens: c.outputTokens,
+            audio_seconds: c.audioSeconds,
+            cost_usd: c.costUsd,
+            latency_ms: c.latencyMs,
+          })),
+        )
+        .select('id');
+      if (error) throw mapPostgrestError(error);
+      return data.map((r) => String(r.id));
+    },
+    async resolve(ids, outcome) {
+      if (ids.length === 0) return;
+      const { error } = await client
+        .from('llm_calls')
+        .update({ accepted: outcome.accepted, corrected: outcome.corrected })
+        .in('id', ids.map(Number));
+      if (error) throw mapPostgrestError(error);
+    },
+  };
+}
+
+export function createSupabaseAlertStore(client: CrabSupabaseClient): AlertStore {
+  return {
+    async claim(a) {
+      const { data, error } = await client.rpc('claim_budget_alert', {
+        p_budget_id: a.budgetId,
+        p_month: a.month,
+        p_level: a.level,
+        p_local_date: a.localDate,
+      });
+      if (error) throw mapPostgrestError(error);
+      return data;
+    },
+  };
+}
+
 /** Прод-бекенд: service_role лише для службових RPC, усе інше — від імені користувача. */
 export function createSupabaseBotBackend(config: SupabaseBotConfig): BotBackend {
   const opts = { auth: { persistSession: false, autoRefreshToken: false } };
@@ -189,17 +258,49 @@ export function createSupabaseBotBackend(config: SupabaseBotConfig): BotBackend 
       check(error);
       return data ?? null;
     },
-    session(userId) {
-      const jwt = mintUserJwt(userId, config.jwtSecret, config.tokenTtlSec ?? 300);
+    async session(userId) {
+      const jwt = await mintUserJwt(userId, config.jwtSecret, config.tokenTtlSec ?? 300);
       const client: CrabSupabaseClient = createClient(config.url, config.anonKey, {
         ...opts,
         global: { headers: { Authorization: `Bearer ${jwt}` } },
       });
-      return Promise.resolve({
+      return {
         userId,
         services: createFinanceServices(createSupabaseFinanceRepository(client)),
         drafts: createSupabaseDraftStore(client),
+        llmCalls: createSupabaseLlmCallStore(client),
+        alerts: createSupabaseAlertStore(client),
+      };
+    },
+    async claimBudgetJobs(limit) {
+      const { data, error } = await service.rpc('bot_claim_jobs', {
+        p_kind: 'budget_check',
+        p_limit: limit,
       });
+      check(error);
+      return (data ?? []).map((j) => ({
+        id: String(j.id),
+        householdId: j.household_id,
+        localDate: ((j.payload as { local_date?: string } | null)?.local_date ?? '') as LocalDate,
+        attempts: j.attempts,
+      }));
+    },
+    async finishJob(jobId, error) {
+      check(
+        (
+          await service.rpc('bot_finish_job', {
+            p_job_id: Number(jobId),
+            ...(error !== null ? { p_error: error } : {}),
+          })
+        ).error,
+      );
+    },
+    async budgetRecipients(householdId) {
+      const { data, error } = await service.rpc('bot_budget_recipients', {
+        p_household_id: householdId,
+      });
+      check(error);
+      return (data ?? []).map((r) => ({ userId: r.user_id, chatId: r.telegram_user_id }));
     },
   };
 }

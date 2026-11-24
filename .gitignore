@@ -9,3 +9,5 @@ coverage/
 # Supabase local state
 supabase/.branches
 supabase/.temp
+supabase/functions/telegram-bot/bundle.js
+deno.lock

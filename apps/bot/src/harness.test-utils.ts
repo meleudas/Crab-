@@ -1,11 +1,18 @@
+import type { AiProvider } from '@crab/ai';
 import type { InstantInput } from '@crab/core';
 import { createMemoryBotBackend } from './backend.js';
 import { createBot } from './bot.js';
-import { type FakeMessage, type InlineKeyboard, createFakeTelegram } from './telegram.js';
+import {
+  type FakeMessage,
+  type InlineKeyboard,
+  type TgMessage,
+  createFakeTelegram,
+} from './telegram.js';
 
 export const NOW = '2026-11-24T10:00:00Z'; // 12:00 за Києвом
 export const CHAT = 5550001;
-export const TG_USER = 111111;
+// приватний чат Telegram має той самий id, що й користувач
+export const TG_USER = CHAT;
 
 /** NBSP (розділювач тисяч і перед «грн») → звичайний пробіл, щоб тести читалися. */
 export const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
@@ -19,7 +26,11 @@ function renderKeyboard(kb: InlineKeyboard | undefined): string {
 
 /** Бот + фейковий Telegram + памʼять: діалог крок за кроком із записом стенограми. */
 export async function createHarness(
-  options: { fxRates?: Record<string, string>; clock?: () => InstantInput } = {},
+  options: {
+    fxRates?: Record<string, string>;
+    clock?: () => InstantInput;
+    ai?: AiProvider | null;
+  } = {},
 ) {
   const clock = options.clock ?? (() => NOW);
   const tg = createFakeTelegram();
@@ -28,6 +39,7 @@ export async function createHarness(
     telegram: tg,
     backend: mem.backend,
     clock,
+    ai: options.ai ?? null,
     logger: {
       error: (_m, e) => {
         throw e;
@@ -98,21 +110,49 @@ export async function createHarness(
     Date.parse(typeof clock() === 'string' ? (clock() as string) : NOW) / 1000,
   );
 
-  async function say(text: string, opts: { updateId?: number; userId?: number } = {}) {
-    transcript.push(`👤 ${text}`);
+  async function send(
+    shown: string,
+    extra: Partial<TgMessage>,
+    opts: { updateId?: number; userId?: number } = {},
+  ) {
+    transcript.push(`👤 ${shown}`);
     await bot.handleUpdate({
       update_id: opts.updateId ?? ++updateId,
       message: {
         message_id: ++msgId,
-        date,
+        date: Math.floor(Date.parse(String(clock())) / 1000) || date,
         chat: { id: CHAT, type: 'private' },
         from: { id: opts.userId ?? TG_USER, username: 'maksym' },
-        text,
+        ...extra,
       },
     });
     flush();
     return view(tg.last(CHAT));
   }
+
+  const say = (text: string, opts: { updateId?: number; userId?: number } = {}) =>
+    send(text, { text }, opts);
+
+  /** Голосове: байти «лежать» на серверах фейкового Telegram під fileId. */
+  function voice(fileId: string, durationSec = 3, bytes = new Uint8Array([79, 103, 103, 83])) {
+    tg.files.set(fileId, bytes);
+    return send(`🎙 (голосове ${String(durationSec)} с)`, {
+      voice: {
+        file_id: fileId,
+        duration: durationSec,
+        mime_type: 'audio/ogg',
+        file_size: bytes.byteLength,
+      },
+    });
+  }
+
+  const photo = () => send('📷 (фото)', { photo: [{ file_id: 'p1' }] });
+
+  /** Зафіксувати в стенограмі те, що бот надіслав сам (push), поза діалогом. */
+  const note = (line: string) => {
+    transcript.push(line);
+    flush();
+  };
 
   /** Натиснути кнопку з таким текстом в останньому повідомленні, де вона є. */
   async function click(label: string) {
@@ -161,6 +201,10 @@ export async function createHarness(
     taxi,
     salary,
     say,
+    voice,
+    photo,
+    note,
+    flush,
     click,
     link,
     buttons,

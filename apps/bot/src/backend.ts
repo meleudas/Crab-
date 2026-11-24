@@ -1,17 +1,59 @@
+import type { AiCallRecord } from '@crab/ai';
 import {
   type FinanceServices,
   type InstantInput,
+  type LocalDate,
   NotFoundError,
   createFinanceServices,
   createMemoryRepository,
 } from '@crab/core';
 import { type DraftStore, createMemoryDraftStore } from './drafts.js';
 
+/** Журнал викликів AI (public.llm_calls під RLS користувача). */
+export interface LlmCallStore {
+  /** Записати виклики; повертає їхні id (у тому ж порядку). */
+  record(householdId: string, calls: readonly AiCallRecord[]): Promise<string[]>;
+  /** Користувач зберіг (accepted) або скасував чернетку; corrected — змінював поля. */
+  resolve(
+    ids: readonly string[],
+    outcome: { accepted: boolean; corrected: boolean },
+  ): Promise<void>;
+}
+
+export type AlertLevel = 'warning' | 'exceeded';
+
+/** Дедуплікація алертів бюджету (public.budget_alerts). */
+export interface AlertStore {
+  /** true — алерт новий (надіслати); false — уже був (рівень цього місяця або сьогодні). */
+  claim(input: {
+    budgetId: string;
+    month: LocalDate;
+    level: AlertLevel;
+    localDate: LocalDate;
+  }): Promise<boolean>;
+}
+
 /** Сесія від імені привʼязаного користувача: ті самі сервіси ядра, що й у web. */
 export interface BotSession {
   readonly userId: string;
   readonly services: FinanceServices;
   readonly drafts: DraftStore;
+  readonly llmCalls: LlmCallStore;
+  readonly alerts: AlertStore;
+}
+
+/** Задача «перевірити бюджети household за день» (private.jobs, ставить тригер на транзакціях). */
+export interface BudgetCheckJob {
+  readonly id: string;
+  readonly householdId: string;
+  readonly localDate: LocalDate;
+  readonly attempts: number;
+}
+
+export interface BudgetRecipient {
+  readonly userId: string;
+  /** Приватний чат = telegram_user_id. */
+  readonly chatId: number;
 }
 
 /**
@@ -28,11 +70,18 @@ export interface BotBackend {
   /** Користувач Crab за Telegram id або null, якщо не привʼязаний. */
   resolveUser(telegramUserId: number): Promise<string | null>;
   session(userId: string): Promise<BotSession>;
+  /** Забрати готові задачі перевірки бюджетів. */
+  claimBudgetJobs(limit: number): Promise<BudgetCheckJob[]>;
+  /** error = null — успіх; інакше повтор пізніше. */
+  finishJob(jobId: string, error: string | null): Promise<void>;
+  /** Учасники household з Telegram і увімкненими алертами. */
+  budgetRecipients(householdId: string): Promise<BudgetRecipient[]>;
 }
 
 /**
  * Бекенд у памʼяті для тестів: один користувач, сервіси поверх memory-репозиторію ядра.
  * Токени привʼязки видає `services.telegram.createLink` так само, як у web.
+ * Черга задач імітує тригер transactions_budget_check.
  */
 export function createMemoryBotBackend(
   options: {
@@ -42,9 +91,31 @@ export function createMemoryBotBackend(
   } = {},
 ) {
   const userId = options.userId ?? 'user-1';
+  const jobs: {
+    id: string;
+    householdId: string;
+    localDate: LocalDate;
+    status: 'pending' | 'running' | 'done';
+    attempts: number;
+    error: string | null;
+  }[] = [];
   const repo = createMemoryRepository({
     userId,
     ...(options.fxRates ? { fxRates: options.fxRates } : {}),
+    onExpenseChange(householdId, localDate) {
+      const dup = jobs.some(
+        (j) => j.status === 'pending' && j.householdId === householdId && j.localDate === localDate,
+      );
+      if (!dup)
+        jobs.push({
+          id: `job-${String(jobs.length + 1)}`,
+          householdId,
+          localDate,
+          status: 'pending',
+          attempts: 0,
+          error: null,
+        });
+    },
   });
   const services = options.clock
     ? createFinanceServices(repo, options.clock)
@@ -52,6 +123,47 @@ export function createMemoryBotBackend(
   const drafts = createMemoryDraftStore();
   const claimed = new Set<number>();
   const links = new Map<number, string>();
+  const llmCalls: (AiCallRecord & {
+    id: string;
+    householdId: string;
+    accepted: boolean | null;
+    corrected: boolean | null;
+  })[] = [];
+  const alertKeys = new Set<string>();
+  const alerts: { budgetId: string; month: LocalDate; level: AlertLevel; localDate: LocalDate }[] =
+    [];
+
+  const session: BotSession = {
+    userId,
+    services,
+    drafts,
+    llmCalls: {
+      record(householdId, calls) {
+        const ids = calls.map((c) => {
+          const id = String(llmCalls.length + 1);
+          llmCalls.push({ ...c, id, householdId, accepted: null, corrected: null });
+          return id;
+        });
+        return Promise.resolve(ids);
+      },
+      resolve(ids, outcome) {
+        for (const c of llmCalls) if (ids.includes(c.id)) Object.assign(c, outcome);
+        return Promise.resolve();
+      },
+    },
+    alerts: {
+      claim(a) {
+        const k1 = `${a.budgetId}|${a.month}|${a.level}`;
+        const k2 = `${a.budgetId}|${a.localDate}`;
+        if (alertKeys.has(k1) || alertKeys.has(k2)) return Promise.resolve(false);
+        alertKeys.add(k1);
+        alertKeys.add(k2);
+        alerts.push(a);
+        return Promise.resolve(true);
+      },
+    },
+  };
+
   const backend: BotBackend = {
     claimUpdate(updateId) {
       if (claimed.has(updateId)) return Promise.resolve(false);
@@ -72,7 +184,37 @@ export function createMemoryBotBackend(
       return Promise.resolve();
     },
     resolveUser: (telegramUserId) => Promise.resolve(links.get(telegramUserId) ?? null),
-    session: () => Promise.resolve({ userId, services, drafts }),
+    session: () => Promise.resolve(session),
+    claimBudgetJobs(limit) {
+      const ready = jobs.filter((j) => j.status === 'pending').slice(0, limit);
+      for (const j of ready) {
+        j.status = 'running';
+        j.attempts += 1;
+      }
+      return Promise.resolve(
+        ready.map((j) => ({
+          id: j.id,
+          householdId: j.householdId,
+          localDate: j.localDate,
+          attempts: j.attempts,
+        })),
+      );
+    },
+    finishJob(jobId, error) {
+      const j = jobs.find((x) => x.id === jobId);
+      if (j) {
+        j.status = error === null ? 'done' : 'pending';
+        j.error = error;
+      }
+      return Promise.resolve();
+    },
+    async budgetRecipients(householdId) {
+      const settings = await repo.memberSettings(householdId);
+      if (!settings.budgetAlerts) return [];
+      return [...links.entries()]
+        .filter(([, u]) => u === userId)
+        .map(([chatId]) => ({ userId, chatId }));
+    },
   };
-  return { backend, repo, services, drafts, links };
+  return { backend, repo, services, drafts, links, jobs, llmCalls, alerts };
 }

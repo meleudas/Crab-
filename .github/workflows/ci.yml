@@ -26,6 +26,26 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  edge:
+    # Бот як Supabase Edge Function: збірка бандла (esbuild) і smoke-тест у Deno.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @crab/bot build:edge
+      - name: Deno smoke test (webhook, /notify, /healthz)
+        working-directory: supabase/functions/telegram-bot
+        run: deno test --allow-env --allow-read smoke.test.ts
+
   db:
     # Міграції + pgTAP-тести (RLS «чужий користувач», ролі, констрейнти) на локальному Supabase.
     runs-on: ubuntu-latest
@@ -47,7 +67,7 @@ jobs:
           eval "$(pnpm exec supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY|JWT_SECRET)=')"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           SUPABASE_JWT_SECRET="$JWT_SECRET" \
-            pnpm exec vitest run --project node packages/supabase apps/bot/src/supabase-backend.integration.test.ts
+            pnpm exec vitest run --project node packages/supabase apps/bot/src/supabase-backend.integration.test.ts apps/bot/src/supabase-ai.integration.test.ts
       - name: Generated DB types are up to date
         run: |
           pnpm db:types

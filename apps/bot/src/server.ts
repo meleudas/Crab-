@@ -1,15 +1,9 @@
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import type { Bot } from './bot.js';
 import type { TgUpdate } from './telegram.js';
+import { type WebhookOptions, createRequestHandler } from './webhook.js';
 
 const MAX_BODY = 1_000_000;
-
-function sameSecret(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
 
 async function readBody(req: IncomingMessage): Promise<string> {
   let size = 0;
@@ -22,43 +16,25 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/**
- * Обробник webhook: перевіряє X-Telegram-Bot-Api-Secret-Token, віддає 200 одразу після
- * обробки. Повторна доставка того самого update_id відсікається в handleUpdate (bot_claim_update).
- */
-export function createWebhookHandler(bot: Bot, options: { secret: string; path?: string }) {
-  const path = options.path ?? '/telegram/webhook';
+/** Node-адаптер до Web-обробника (`webhook.ts`): IncomingMessage → Request, Response → ServerResponse. */
+export function createWebhookHandler(bot: Bot, options: WebhookOptions) {
+  const handle = createRequestHandler(bot, options);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (req.method === 'GET' && req.url === '/healthz') {
-      res.writeHead(200).end('ok');
-      return;
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (typeof v === 'string') headers.set(k, v);
     }
-    if (req.method !== 'POST' || req.url !== path) {
-      res.writeHead(404).end();
-      return;
-    }
-    const header = req.headers['x-telegram-bot-api-secret-token'];
-    if (typeof header !== 'string' || !sameSecret(header, options.secret)) {
-      res.writeHead(401).end();
-      return;
-    }
-    let update: TgUpdate;
-    try {
-      update = JSON.parse(await readBody(req)) as TgUpdate;
-      if (typeof update.update_id !== 'number') throw new Error('no update_id');
-    } catch {
-      res.writeHead(400).end();
-      return;
-    }
-    await bot.handleUpdate(update);
-    res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    const method = req.method ?? 'GET';
+    const body = method === 'GET' || method === 'HEAD' ? null : await readBody(req);
+    const response = await handle(
+      new Request(`http://localhost${req.url ?? '/'}`, { method, headers, body }),
+    );
+    res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+    res.end(await response.text());
   };
 }
 
-export function startWebhookServer(
-  bot: Bot,
-  options: { secret: string; port: number; path?: string },
-) {
+export function startWebhookServer(bot: Bot, options: WebhookOptions & { port: number }) {
   const handler = createWebhookHandler(bot, options);
   const server = createServer((req, res) => {
     handler(req, res).catch((error: unknown) => {
@@ -70,13 +46,21 @@ export function startWebhookServer(
   return server;
 }
 
-/** Long polling для локальної розробки (без публічного URL). */
+/** Long polling для локальної розробки (без публічного URL). Раз на хвилину — черга алертів. */
 export async function runPolling(
   bot: Bot,
   api: { getUpdates(offset: number, timeoutSec: number): Promise<TgUpdate[]> },
   signal: AbortSignal,
 ): Promise<void> {
   let offset = 0;
+  const timer = setInterval(() => {
+    bot.notifier.drain().catch((error: unknown) => {
+      console.error('notifier error', error);
+    });
+  }, 60_000);
+  signal.addEventListener('abort', () => {
+    clearInterval(timer);
+  });
   while (!signal.aborted) {
     try {
       const updates = await api.getUpdates(offset, 25);

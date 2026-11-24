@@ -25,6 +25,30 @@ export interface DraftPayload {
   raw: string;
   /** Ручний курс після запиту бота: транзакція — база за 1 валюти рахунку; переказ — to за 1 from. */
   fxRate: string | null;
+  /** Як розпізнано запис (фаза 5). Чернетки фази 4 цього поля не мають. */
+  ai?: DraftAi;
+}
+
+/** Метадані розпізнавання: для картки, навчання категорій і журналу llm_calls. */
+export interface DraftAi {
+  readonly parser: 'ai' | 'rules';
+  /** 0..1; null — без AI. */
+  readonly confidence: number | null;
+  readonly merchant: string | null;
+  /** Категорія, яку запропонував бот (правило / AI / словник), — щоб помітити виправлення. */
+  readonly suggestedCategoryId: string | null;
+  readonly categorySource: 'rule' | 'ai' | 'keywords' | null;
+  readonly ruleId: string | null;
+  /** Поля «перевірте» (сума словами, AI і текст розійшлись). */
+  readonly review: readonly string[];
+  /** Чому без AI (no_provider, provider_error…); null — AI спрацював. */
+  readonly fallback: string | null;
+  /** Голосове: розпізнаний текст. */
+  readonly transcript: string | null;
+  /** id рядків llm_calls (розбір і розпізнавання голосу). */
+  readonly callIds: readonly string[];
+  /** Користувач щось змінив у картці. */
+  readonly edited: boolean;
 }
 
 export interface Draft {
