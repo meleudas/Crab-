@@ -11,6 +11,7 @@ import { type SyntheticEvent, useState } from 'react';
 import { EmailConfirmDialog, type EmailConfirmRequest } from '../components/EmailConfirmDialog';
 import { ErrorBanner, Field } from '../components/Field';
 import { useToast } from '../components/Toast';
+import { MonobankSettings } from '../components/MonobankSettings';
 import { TransferForm } from '../components/TransferForm';
 import { errorMessage, useI18n } from '../i18n';
 import { fmtDate, fmtMoney, fmtRate } from '../lib/format';
@@ -201,6 +202,7 @@ export function AccountsPage() {
           </button>
         </form>
       </div>
+      <MonobankSettings />
       {confirm && (
         <EmailConfirmDialog
           key={`${confirm.action}:${confirm.targets.join(',')}`}

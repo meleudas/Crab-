@@ -436,3 +436,9 @@ verify_jwt = false
 # Веб-порадник (фаза 9): лише з JWT користувача — дані читаються під його RLS.
 [functions.advisor]
 verify_jwt = true
+
+# Монобанк: вебхук моно і pg_cron приходять без JWT користувача. Вебхук захищено секретом у шляху
+# (у БД — лише sha256), /cron — X-Crab-Cron-Secret; /connect, /configure, /disconnect перевіряють
+# JWT користувача в коді.
+[functions.monobank]
+verify_jwt = false

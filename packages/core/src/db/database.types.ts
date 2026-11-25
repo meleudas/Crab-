@@ -274,6 +274,371 @@ export type Database = {
           },
         ];
       };
+      bank_accounts: {
+        Row: {
+          account_id: string | null;
+          adjust_opening: boolean;
+          balance_minor: number | null;
+          card_type: string | null;
+          connection_id: string;
+          created_at: string;
+          currency: string | null;
+          currency_numeric: number;
+          external_id: string;
+          household_id: string;
+          iban: string | null;
+          id: string;
+          import_enabled: boolean;
+          is_shared: boolean;
+          kind: string;
+          linked_at: string | null;
+          masked_pan: string | null;
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id?: string | null;
+          adjust_opening?: boolean;
+          balance_minor?: number | null;
+          card_type?: string | null;
+          connection_id: string;
+          created_at?: string;
+          currency?: string | null;
+          currency_numeric: number;
+          external_id: string;
+          household_id: string;
+          iban?: string | null;
+          id?: string;
+          import_enabled?: boolean;
+          is_shared?: boolean;
+          kind: string;
+          linked_at?: string | null;
+          masked_pan?: string | null;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          account_id?: string | null;
+          adjust_opening?: boolean;
+          balance_minor?: number | null;
+          card_type?: string | null;
+          connection_id?: string;
+          created_at?: string;
+          currency?: string | null;
+          currency_numeric?: number;
+          external_id?: string;
+          household_id?: string;
+          iban?: string | null;
+          id?: string;
+          import_enabled?: boolean;
+          is_shared?: boolean;
+          kind?: string;
+          linked_at?: string | null;
+          masked_pan?: string | null;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'bank_accounts_currency_fkey';
+            columns: ['currency'];
+            isOneToOne: false;
+            referencedRelation: 'currencies';
+            referencedColumns: ['code'];
+          },
+          {
+            foreignKeyName: 'bank_accounts_household_id_account_id_fkey';
+            columns: ['household_id', 'account_id'];
+            isOneToOne: false;
+            referencedRelation: 'accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'bank_accounts_household_id_connection_id_fkey';
+            columns: ['household_id', 'connection_id'];
+            isOneToOne: false;
+            referencedRelation: 'bank_connections';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'bank_accounts_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      bank_connections: {
+        Row: {
+          client_name: string | null;
+          connected_at: string | null;
+          created_at: string;
+          disconnected_at: string | null;
+          external_client_id: string;
+          household_id: string;
+          id: string;
+          last_error: string | null;
+          last_event_at: string | null;
+          provider: string;
+          status: string;
+          updated_at: string;
+          user_id: string;
+          webhook_status: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          client_name?: string | null;
+          connected_at?: string | null;
+          created_at?: string;
+          disconnected_at?: string | null;
+          external_client_id: string;
+          household_id: string;
+          id?: string;
+          last_error?: string | null;
+          last_event_at?: string | null;
+          provider?: string;
+          status?: string;
+          updated_at?: string;
+          user_id: string;
+          webhook_status?: string;
+        };
+        Update: {
+          client_name?: string | null;
+          connected_at?: string | null;
+          created_at?: string;
+          disconnected_at?: string | null;
+          external_client_id?: string;
+          household_id?: string;
+          id?: string;
+          last_error?: string | null;
+          last_event_at?: string | null;
+          provider?: string;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+          webhook_status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'bank_connections_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bank_connections_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
+      bank_import_jobs: {
+        Row: {
+          attempts: number;
+          bank_account_id: string;
+          connection_id: string;
+          created_at: string;
+          cursor_at: string;
+          error: string | null;
+          finished_at: string | null;
+          from_at: string;
+          household_id: string;
+          id: string;
+          imported: number;
+          next_run_at: string;
+          status: string;
+          to_at: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempts?: number;
+          bank_account_id: string;
+          connection_id: string;
+          created_at?: string;
+          cursor_at: string;
+          error?: string | null;
+          finished_at?: string | null;
+          from_at: string;
+          household_id: string;
+          id?: string;
+          imported?: number;
+          next_run_at?: string;
+          status?: string;
+          to_at: string;
+          updated_at?: string;
+        };
+        Update: {
+          attempts?: number;
+          bank_account_id?: string;
+          connection_id?: string;
+          created_at?: string;
+          cursor_at?: string;
+          error?: string | null;
+          finished_at?: string | null;
+          from_at?: string;
+          household_id?: string;
+          id?: string;
+          imported?: number;
+          next_run_at?: string;
+          status?: string;
+          to_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'bank_import_jobs_household_id_bank_account_id_fkey';
+            columns: ['household_id', 'bank_account_id'];
+            isOneToOne: false;
+            referencedRelation: 'bank_accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'bank_import_jobs_household_id_connection_id_fkey';
+            columns: ['household_id', 'connection_id'];
+            isOneToOne: false;
+            referencedRelation: 'bank_connections';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'bank_import_jobs_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      bank_items: {
+        Row: {
+          amount_minor: number;
+          balance_minor: number | null;
+          bank_account_id: string;
+          comment: string | null;
+          connection_id: string;
+          created_at: string;
+          currency: string | null;
+          description: string | null;
+          duplicate_of: string | null;
+          error: string | null;
+          external_id: string;
+          hold: boolean;
+          household_id: string;
+          id: string;
+          mcc: number | null;
+          occurred_at: string;
+          operation_amount_minor: number | null;
+          operation_currency: string | null;
+          provider: string;
+          review_status: string;
+          status: string;
+          transaction_id: string | null;
+          transfer_id: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor: number;
+          balance_minor?: number | null;
+          bank_account_id: string;
+          comment?: string | null;
+          connection_id: string;
+          created_at?: string;
+          currency?: string | null;
+          description?: string | null;
+          duplicate_of?: string | null;
+          error?: string | null;
+          external_id: string;
+          hold?: boolean;
+          household_id: string;
+          id?: string;
+          mcc?: number | null;
+          occurred_at: string;
+          operation_amount_minor?: number | null;
+          operation_currency?: string | null;
+          provider?: string;
+          review_status?: string;
+          status?: string;
+          transaction_id?: string | null;
+          transfer_id?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          amount_minor?: number;
+          balance_minor?: number | null;
+          bank_account_id?: string;
+          comment?: string | null;
+          connection_id?: string;
+          created_at?: string;
+          currency?: string | null;
+          description?: string | null;
+          duplicate_of?: string | null;
+          error?: string | null;
+          external_id?: string;
+          hold?: boolean;
+          household_id?: string;
+          id?: string;
+          mcc?: number | null;
+          occurred_at?: string;
+          operation_amount_minor?: number | null;
+          operation_currency?: string | null;
+          provider?: string;
+          review_status?: string;
+          status?: string;
+          transaction_id?: string | null;
+          transfer_id?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'bank_items_duplicate_of_fkey';
+            columns: ['duplicate_of'];
+            isOneToOne: false;
+            referencedRelation: 'transactions';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bank_items_household_id_bank_account_id_fkey';
+            columns: ['household_id', 'bank_account_id'];
+            isOneToOne: false;
+            referencedRelation: 'bank_accounts';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'bank_items_household_id_connection_id_fkey';
+            columns: ['household_id', 'connection_id'];
+            isOneToOne: false;
+            referencedRelation: 'bank_connections';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'bank_items_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bank_items_transaction_id_fkey';
+            columns: ['transaction_id'];
+            isOneToOne: false;
+            referencedRelation: 'transactions';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bank_items_transfer_id_fkey';
+            columns: ['transfer_id'];
+            isOneToOne: false;
+            referencedRelation: 'transfers';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       bot_drafts: {
         Row: {
           awaiting: string | null;
@@ -1775,6 +2140,7 @@ export type Database = {
           type: Database['public']['Enums']['transaction_type'];
         }[];
       };
+      bank_can_manage: { Args: { p_connection_id: string }; Returns: boolean };
       bot_budget_recipients: {
         Args: { p_household_id: string };
         Returns: {
@@ -1853,6 +2219,10 @@ export type Database = {
         Returns: boolean;
       };
       claim_price_alert: { Args: { p_transaction_id: string }; Returns: boolean };
+      configure_bank_connection: {
+        Args: { p_connection_id: string; p_import_months?: number; p_mappings: Json };
+        Returns: Json;
+      };
       confirm_receipt: {
         Args: {
           p_account_id: string;
@@ -2132,6 +2502,7 @@ export type Database = {
         };
       };
       discard_receipt: { Args: { p_receipt_id: string }; Returns: string };
+      disconnect_bank_connection: { Args: { p_connection_id: string }; Returns: undefined };
       execute_destructive_action: {
         Args: {
           p_action: string;
@@ -2221,6 +2592,41 @@ export type Database = {
           p_purpose: string;
           p_rules_version: string;
         };
+        Returns: Json;
+      };
+      monobank_claim_imports: {
+        Args: { p_interval_sec?: number; p_limit?: number };
+        Returns: {
+          account_external_id: string;
+          connection_id: string;
+          cursor_at: string;
+          from_at: string;
+          job_id: string;
+          token: string;
+        }[];
+      };
+      monobank_connection_token: { Args: { p_connection_id: string }; Returns: string };
+      monobank_import_step: {
+        Args: {
+          p_cursor_at: string;
+          p_done: boolean;
+          p_error?: string;
+          p_items: Json;
+          p_job_id: string;
+          p_retry_after_sec?: number;
+        };
+        Returns: Json;
+      };
+      monobank_set_webhook: {
+        Args: { p_connection_id: string; p_error?: string; p_secret: string; p_status: string };
+        Returns: undefined;
+      };
+      monobank_upsert_connection: {
+        Args: { p_client: Json; p_household_id: string; p_token: string; p_user_id: string };
+        Returns: string;
+      };
+      monobank_webhook: {
+        Args: { p_account: string; p_item: Json; p_secret: string };
         Returns: Json;
       };
       my_households: {
@@ -2335,6 +2741,7 @@ export type Database = {
           type: Database['public']['Enums']['transaction_type'];
         }[];
       };
+      resolve_bank_duplicate: { Args: { p_action: string; p_item_id: string }; Returns: undefined };
       restore_household: { Args: { p_household_id: string }; Returns: undefined };
       revoke_household_invite: { Args: { p_invite_id: string }; Returns: undefined };
       set_ai_daily_limit: {

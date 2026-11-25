@@ -10,3 +10,4 @@ export * from './observability/index.js';
 export * from './terms.js';
 export * from './cache/ttl-cache.js';
 export * from './cache/cached-repository.js';
+export * from './bank/index.js';
