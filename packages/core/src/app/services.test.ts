@@ -487,7 +487,7 @@ describe('categories', () => {
 
 describe('households', () => {
   it('створення з валідацією, перемикання, soft delete і відновлення', async () => {
-    const { svc, hid } = await setup();
+    const { svc, hid, repo } = await setup();
     expect(
       await reason(() =>
         svc.households.create({ name: 'X', displayName: 'Y', timeZone: 'Mars/Base' }),
@@ -501,7 +501,14 @@ describe('households', () => {
     expect((await svc.households.current())?.id).toBe(second);
     await svc.households.switchTo(hid);
     expect((await svc.households.current())?.id).toBe(hid);
-    await svc.households.remove(hid);
+    const challenge = await svc.destructive.request({
+      action: 'delete_household',
+      householdId: hid,
+      targets: [hid],
+    });
+    const code = repo.confirmMailbox.at(-1)?.code;
+    if (!code) throw new Error('expected confirmation email');
+    await svc.households.remove(hid, { id: challenge.id, code });
     expect((await svc.households.current())?.id).toBe(second);
     await svc.households.restore(hid);
     expect((await svc.households.list()).find((h) => h.id === hid)?.deletedAt).toBeNull();

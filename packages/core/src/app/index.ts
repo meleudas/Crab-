@@ -13,10 +13,12 @@ import { createGoalService } from './goals.js';
 import { createRecurringService } from './recurring.js';
 import { createDigestService } from './digest.js';
 import { createAdvisorService } from './advisor.js';
+import { createDestructiveService } from './destructive.js';
 import { createAnalyticsService } from './analytics.js';
 import { createExportService } from './export.js';
 
 export * from './errors.js';
+export * from './destructive.js';
 export * from './model.js';
 export type * from './ports.js';
 export * from './summary.js';
@@ -75,6 +77,7 @@ export function createFinanceServices(repo: FinanceRepository, clock: () => Inst
     analytics: createAnalyticsService(repo, clock),
     exports: createExportService(repo, clock),
     advisor: createAdvisorService(repo, clock),
+    destructive: createDestructiveService(repo),
   };
 }
 

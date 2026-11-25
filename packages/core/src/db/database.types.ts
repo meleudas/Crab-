@@ -2074,6 +2074,14 @@ export type Database = {
         };
       };
       discard_receipt: { Args: { p_receipt_id: string }; Returns: string };
+      execute_destructive_action: {
+        Args: { p_action: string; p_household_id: string; p_targets?: string[] };
+        Returns: Json;
+      };
+      execute_destructive_confirmation: {
+        Args: { p_code?: string; p_confirmation_id: string; p_link_token?: string };
+        Returns: Json;
+      };
       find_similar_receipts: {
         Args: { p_receipt_id: string };
         Returns: {
@@ -2084,6 +2092,23 @@ export type Database = {
           purchased_on: string;
           saved_at: string;
           total_minor: number;
+        }[];
+      };
+      get_destructive_challenge: { Args: { p_confirmation_id: string }; Returns: Json };
+      issue_destructive_confirmation_plain: {
+        Args: {
+          p_action: string;
+          p_code: string;
+          p_household_id: string;
+          p_link: string;
+          p_preview: Json;
+          p_targets: string[];
+          p_user_id: string;
+        };
+        Returns: {
+          confirmation_id: string;
+          expires_at: string;
+          resend_after: string;
         }[];
       };
       learn_merchant_rule: {
@@ -2178,6 +2203,10 @@ export type Database = {
           tx_count: number;
           type: Database['public']['Enums']['transaction_type'];
         }[];
+      };
+      preview_destructive_action: {
+        Args: { p_action: string; p_household_id: string; p_targets?: string[] };
+        Returns: Json;
       };
       record_recurring_occurrence: {
         Args: {

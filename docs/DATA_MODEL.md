@@ -299,3 +299,7 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 - `private.backup_runs (object_path, bytes, status 'ok' | 'error', error, created_at)` і `public.ops_record_backup(object_path, bytes, status = 'ok', error = null)` (`service_role`).
 - `public.ops_health() → jsonb` (`service_role`): `db`, `at`, `jobs {pending, overdue (> 15 хв), stale_running (> 10 хв), failed_24h, oldest_overdue_sec}`, `last_backup {at, age_hours, bytes} | null`, `cron [{name, active}] | null`.
 - `private.purge_ops()` щодня (pg_cron `purge-ops`, 03:53 UTC): вікна лімітів старші за добу, позначки алертів вартості старші 90 днів, журнал бекапів старший 180 днів.
+
+## Підтвердження важливих видалень
+
+Таблиця `private.destructive_confirmations` зберігає лише хеш 6-цифрового коду (bcrypt) і хеш токена посилання (SHA-256), разом із дією, цілями, терміном (15 хв) і лічильником спроб (макс. 5). Клієнт викликає `preview_destructive_action`, далі Edge Function видає виклик (`issue_destructive_confirmation_plain`, лише `service_role`) і надсилає лист. Виконання — `execute_destructive_confirmation(id, code, link_token)`. Події `confirm_request`, `confirm_consume`, `confirm_fail` пишуться в `audit_log`. Прямі `DELETE`/`UPDATE deleted_at` на профілях, цілях з внесками та рахунках з рухом блокуються тригерами без наданого підтвердження.

@@ -4,8 +4,14 @@ import {
   type BudgetState,
   type Category,
   type CategoryRule,
+  ConfirmationError,
   ConflictError,
   type CurrencyCode,
+  type DestructiveAction,
+  type DestructiveChallenge,
+  type DestructiveExecuteResult,
+  type DestructivePreview,
+  isDestructiveAction,
   type Database,
   DomainError,
   type FinanceRepository,
@@ -45,6 +51,8 @@ export function mapPostgrestError(error: PostgrestError): DomainError {
   if (hint === 'fx_rate_missing') return new FxRateMissingError(message);
   if (hint === 'undo_expired') return new UndoExpiredError(message);
   if (hint === 'undo_conflict' || code === '40001') return new UndoConflictError(message);
+  const confirm = confirmationFromHint(hint, message);
+  if (confirm) return confirm;
   switch (code) {
     case 'P0002':
     case 'PGRST116':
@@ -85,6 +93,88 @@ function toRule(r: {
 
 /** SQL NULL для аргументу RPC: генератор типів не знає, що аргумент може бути null. */
 const SQL_NULL = null as unknown as string;
+
+function confirmationFromHint(hint: string | undefined, message: string): ConfirmationError | null {
+  switch (hint) {
+    case 'confirmation_required':
+      return new ConfirmationError('required', message);
+    case 'confirmation_invalid':
+      return new ConfirmationError('invalid', message);
+    case 'confirmation_expired':
+      return new ConfirmationError('expired', message);
+    case 'confirmation_used':
+      return new ConfirmationError('used', message);
+    case 'confirmation_locked':
+      return new ConfirmationError('locked', message);
+    case 'confirmation_cooldown':
+      return new ConfirmationError('cooldown', message);
+    case 'confirmation_rate':
+      return new ConfirmationError('rate', message);
+    case 'confirmation_no_email':
+      return new ConfirmationError('no_email', message);
+    default:
+      return null;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function parsePreview(raw: unknown): DestructivePreview {
+  const o = asRecord(raw);
+  const counts = asRecord(o.counts);
+  const action = asString(o.action);
+  if (!isDestructiveAction(action)) throw new ValidationError('action', 'invalid');
+  const targets = Array.isArray(o.target_ids) ? o.target_ids.map(String) : [];
+  return {
+    action,
+    householdId: asString(o.household_id),
+    householdName: asString(o.household_name),
+    targetIds: targets,
+    targetName: o.target_name == null ? null : asString(o.target_name),
+    emailMasked: asString(o.email_masked),
+    requiresEmail: Boolean(o.requires_email),
+    lastMember: Boolean(o.last_member),
+    counts: {
+      transactions: Number(counts.transactions ?? 0),
+      transfers: Number(counts.transfers ?? 0),
+      members: Number(counts.members ?? 0),
+      contributions: Number(counts.contributions ?? 0),
+      receipts: Number(counts.receipts ?? 0),
+    },
+  };
+}
+
+function parseExecuteResult(raw: unknown, fallback: DestructiveAction): DestructiveExecuteResult {
+  const o = asRecord(raw);
+  if (o.ok === false) {
+    const message = asString(o.error, 'confirmation failed');
+    throw (
+      confirmationFromHint(typeof o.hint === 'string' ? o.hint : undefined, message) ??
+      new DomainError('CONFIRMATION', message)
+    );
+  }
+  const action = isDestructiveAction(asString(o.action))
+    ? (o.action as DestructiveAction)
+    : fallback;
+  const result: DestructiveExecuteResult = { ok: o.ok !== false, action };
+  const extra: {
+    deleted?: number;
+    householdDeleted?: boolean;
+    storagePaths?: readonly string[];
+  } = {};
+  if (o.deleted !== undefined) extra.deleted = Number(o.deleted);
+  if (o.household_deleted !== undefined) extra.householdDeleted = Boolean(o.household_deleted);
+  if (Array.isArray(o.storage_paths)) extra.storagePaths = o.storage_paths.map(String);
+  return { ...result, ...extra };
+}
 
 function unwrap<T>(result: { data: T; error: PostgrestError | null }): NonNullable<T> {
   if (result.error) throw mapPostgrestError(result.error);
@@ -1026,6 +1116,85 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
         totalMinor: fromDbMinor(r.total_minor),
         count: r.tx_count,
       }));
+    },
+    async getDestructiveChallenge(confirmationId) {
+      const raw = asRecord(
+        unwrap(
+          await client.rpc('get_destructive_challenge', { p_confirmation_id: confirmationId }),
+        ),
+      );
+      return {
+        expiresAt: String(raw.expires_at),
+        preview: parsePreview(raw.preview),
+      };
+    },
+    async previewDestructive(input) {
+      return parsePreview(
+        unwrap(
+          await client.rpc('preview_destructive_action', {
+            p_action: input.action,
+            p_household_id: input.householdId,
+            p_targets: [...input.targets],
+          }),
+        ),
+      );
+    },
+    async requestDestructive(input) {
+      const invoked = (await client.functions.invoke('destructive-confirm', {
+        body: {
+          action: input.action,
+          householdId: input.householdId,
+          targets: [...input.targets],
+        },
+      })) as { data: unknown; error: { message: string } | null };
+      const { data, error } = invoked;
+      if (error) {
+        const body = asRecord(data);
+        const hinted = confirmationFromHint(
+          typeof body.hint === 'string' ? body.hint : undefined,
+          error.message,
+        );
+        throw hinted ?? new DomainError('DB', error.message);
+      }
+      const body = asRecord(data);
+      if (body.error !== undefined) {
+        const message = asString(body.error, 'request failed');
+        const hinted = confirmationFromHint(
+          typeof body.hint === 'string' ? body.hint : undefined,
+          message,
+        );
+        throw hinted ?? new DomainError('DB', message);
+      }
+      return {
+        id: asString(body.id),
+        expiresAt: asString(body.expiresAt ?? body.expires_at),
+        resendAfter: asString(body.resendAfter ?? body.resend_after),
+        preview: parsePreview(body.preview),
+      } satisfies DestructiveChallenge;
+    },
+    async executeDestructive(confirmationId, creds) {
+      return parseExecuteResult(
+        unwrap(
+          await client.rpc('execute_destructive_confirmation', {
+            p_confirmation_id: confirmationId,
+            p_code: creds.code ?? SQL_NULL,
+            p_link_token: creds.linkToken ?? SQL_NULL,
+          }),
+        ),
+        'delete_household',
+      );
+    },
+    async executeDestructiveDirect(input) {
+      return parseExecuteResult(
+        unwrap(
+          await client.rpc('execute_destructive_action', {
+            p_action: input.action,
+            p_household_id: input.householdId,
+            p_targets: [...input.targets],
+          }),
+        ),
+        input.action,
+      );
     },
   };
 }

@@ -2,9 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type SyntheticEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AiLimitSettings } from '../components/AiLimitSettings';
+import { EmailConfirmDialog, type EmailConfirmRequest } from '../components/EmailConfirmDialog';
 import { ErrorBanner, Field } from '../components/Field';
 import { TelegramSettings } from '../components/TelegramSettings';
 import { useToast } from '../components/Toast';
+import { useAuth } from '../lib/auth';
 import { errorMessage, useI18n } from '../i18n';
 import { householdsKey, useHousehold, useHouseholds } from '../lib/household';
 import { keys } from '../lib/queries';
@@ -17,7 +19,9 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const toast = useToast();
+  const { user } = useAuth();
   const isOwner = household.role === 'owner';
+  const [confirm, setConfirm] = useState<EmailConfirmRequest | null>(null);
   const [name, setName] = useState(household.name);
   const [monthStartDay, setMonthStartDay] = useState(String(household.settings.monthStartDay));
   const [timeZone, setTimeZone] = useState<string>(household.settings.timeZone);
@@ -46,13 +50,6 @@ export function SettingsPage() {
     mutationFn: () => services.households.invite(household.id),
     onSuccess: ({ token, expiresAt }) => {
       setInvite({ link: `${window.location.origin}/invite/${token}`, expiresAt });
-    },
-  });
-  const remove = useMutation({
-    mutationFn: () => services.households.remove(household.id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: householdsKey });
-      await navigate('/');
     },
   });
   const restore = useMutation({
@@ -124,6 +121,21 @@ export function SettingsPage() {
                 <span className="badge">
                   {t(m.role === 'owner' ? 'settings.owner' : 'settings.member')}
                 </span>
+                {(isOwner && m.userId !== user?.id) || m.userId === user?.id ? (
+                  <button
+                    type="button"
+                    className="link danger"
+                    onClick={() => {
+                      setConfirm({
+                        action: 'remove_member',
+                        householdId: household.id,
+                        targets: [m.userId],
+                      });
+                    }}
+                  >
+                    {t(m.userId === user?.id ? 'settings.removeSelf' : 'settings.removeMember')}
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -159,13 +171,15 @@ export function SettingsPage() {
                 type="button"
                 className="danger-btn"
                 onClick={() => {
-                  if (window.confirm(t('settings.deleteConfirm', { name: household.name })))
-                    remove.mutate();
+                  setConfirm({
+                    action: 'delete_household',
+                    householdId: household.id,
+                    targets: [household.id],
+                  });
                 }}
               >
                 {t('settings.delete')}
               </button>
-              <ErrorBanner message={remove.error ? errorMessage(t, remove.error) : null} />
             </div>
           )}
           {deleted.length > 0 && (
@@ -193,6 +207,27 @@ export function SettingsPage() {
         <TelegramSettings botUsername={import.meta.env.VITE_TELEGRAM_BOT_USERNAME} />
         <AiLimitSettings />
       </div>
+      {confirm && (
+        <EmailConfirmDialog
+          key={`${confirm.action}:${confirm.targets.join(',')}`}
+          request={confirm}
+          onClose={() => {
+            setConfirm(null);
+          }}
+          onConfirmed={() => {
+            const action = confirm.action;
+            setConfirm(null);
+            if (action === 'delete_household') {
+              void Promise.resolve(navigate('/')).then(() =>
+                queryClient.invalidateQueries({ queryKey: householdsKey }),
+              );
+              return;
+            }
+            void queryClient.invalidateQueries({ queryKey: keys.members(household.id) });
+            void queryClient.invalidateQueries({ queryKey: householdsKey });
+          }}
+        />
+      )}
     </div>
   );
 }

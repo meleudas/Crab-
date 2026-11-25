@@ -2,7 +2,7 @@ import type { CurrencyCode } from '../money/currency.js';
 import { money } from '../money/money.js';
 import { type InstantInput, instantToISO } from '../time/instant.js';
 import { type LocalDate, localDateOf } from '../time/local-date.js';
-import { ConflictError, NotFoundError, ValidationError } from './errors.js';
+import { ConfirmationError, ConflictError, NotFoundError, ValidationError } from './errors.js';
 import type {
   Account,
   Category,
@@ -170,9 +170,8 @@ export function createMemoryPlanning(ctx: {
     },
     deleteGoal(id) {
       const g = findGoal(id);
+      if (contributions.some((c) => c.goalId === id)) throw new ConfirmationError('required');
       goals.splice(goals.indexOf(g), 1);
-      for (let i = contributions.length - 1; i >= 0; i -= 1)
-        if (contributions[i]?.goalId === id) contributions.splice(i, 1);
       return Promise.resolve();
     },
     listGoalContributions: (goalId) =>
@@ -362,12 +361,31 @@ export function createMemoryPlanning(ctx: {
     },
   };
 
+  function inspectGoal(id: string) {
+    const g = findGoal(id);
+    return {
+      id: g.id,
+      name: g.name,
+      householdId: g.householdId,
+      contributions: contributions.filter((c) => c.goalId === id).length,
+    };
+  }
+  function deleteGoalConfirmed(id: string) {
+    const g = findGoal(id);
+    goals.splice(goals.indexOf(g), 1);
+    for (let i = contributions.length - 1; i >= 0; i -= 1)
+      if (contributions[i]?.goalId === id) contributions.splice(i, 1);
+    return Promise.resolve();
+  }
+
   return {
     methods,
     goals,
     contributions,
     payments,
     occurrences,
+    inspectGoal,
+    deleteGoalConfirmed,
     /** Аналог private.schedule_recurring: повертає випадки, про які треба нагадати. */
     scheduleRecurring(): RecurringOccurrence[] {
       const remind: RecurringOccurrence[] = [];

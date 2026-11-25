@@ -4,7 +4,21 @@ import type { CurrencyCode } from '../money/currency.js';
 import { householdSettings } from '../household.js';
 import { addDays, today } from '../time/local-date.js';
 import { householdMonthOf } from '../time/period.js';
-import { ConflictError, FxRateMissingError, NotFoundError, ValidationError } from './errors.js';
+import {
+  ConfirmationError,
+  ConflictError,
+  FxRateMissingError,
+  NotFoundError,
+  ValidationError,
+} from './errors.js';
+import type {
+  ConfirmMailboxEntry,
+  DestructiveAction,
+  DestructiveChallenge,
+  DestructiveExecuteResult,
+  DestructivePreview,
+} from './destructive.js';
+import { isDestructiveAction } from './destructive.js';
 import { receiptGroups, receiptSumOk } from './receipts.js';
 import { createMemoryAdvisor } from './memory-advisor.js';
 import { createMemoryAnalytics } from './memory-analytics.js';
@@ -63,6 +77,8 @@ export function createMemoryRepository(
   receipts: Receipt[];
   /** Фото в «Storage»: шлях → байти. */
   receiptImages: Map<string, Uint8Array>;
+  /** Листи з кодом підтвердження (для unit-тестів). */
+  confirmMailbox: ConfirmMailboxEntry[];
   linkTelegram(token: string, username: string | null): void;
   /** Фаза 7: внутрішній стан планування (цілі, платежі, випадки). */
   planning: ReturnType<typeof createMemoryPlanning>;
@@ -105,6 +121,21 @@ export function createMemoryRepository(
   let telegramLink: { id: string; username: string | null; linkedAt: string } | null = null;
   const history = new Map<string, Transaction[]>(); // стан ДО кожної дії (для undo)
   const members = new Map<string, Member[]>();
+  const confirmMailbox: ConfirmMailboxEntry[] = [];
+  const confirmations: {
+    id: string;
+    action: DestructiveAction;
+    householdId: string;
+    targets: string[];
+    code: string;
+    linkToken: string;
+    preview: DestructivePreview;
+    attempts: number;
+    expiresAt: number;
+    usedAt: number | null;
+    lastSentAt: number;
+    createdAt: number;
+  }[] = [];
   let seq = 0;
   const id = (prefix: string) => `${prefix}-${String(++seq)}`;
 
@@ -349,6 +380,8 @@ export function createMemoryRepository(
     updateAccount(aid, patch) {
       const a = accounts.find((x) => x.id === aid);
       if (!a) throw new NotFoundError();
+      if (patch.archived === true && !a.archived && accountHasActivity(aid))
+        throw new ConfirmationError('required');
       const next: Account = {
         ...a,
         ...(patch.name !== undefined ? { name: patch.name } : {}),
@@ -1002,9 +1035,298 @@ export function createMemoryRepository(
       }
       return Promise.resolve([...rows.values()]);
     },
+    getDestructiveChallenge(confirmationId) {
+      const rec = confirmations.find((c) => c.id === confirmationId);
+      if (!rec) throw new ConfirmationError('invalid');
+      if (rec.usedAt !== null) throw new ConfirmationError('used');
+      if (rec.expiresAt <= Date.now()) throw new ConfirmationError('expired');
+      return Promise.resolve({
+        expiresAt: new Date(rec.expiresAt).toISOString(),
+        preview: rec.preview,
+      });
+    },
+    previewDestructive(input) {
+      return Promise.resolve(buildPreview(input.action, input.householdId, [...input.targets]));
+    },
+    requestDestructive(input) {
+      const preview = buildPreview(input.action, input.householdId, [...input.targets]);
+      if (!preview.requiresEmail) {
+        // клієнт має викликати executeDestructiveDirect; тут все одно можна видати код
+      }
+      const hourAgo = Date.now() - 60 * 60 * 1000;
+      if (confirmations.filter((c) => c.createdAt > hourAgo).length >= 10)
+        throw new ConfirmationError('rate');
+      const same = confirmations
+        .filter(
+          (c) =>
+            c.action === preview.action &&
+            c.householdId === preview.householdId &&
+            sameIds(c.targets, preview.targetIds) &&
+            c.usedAt === null &&
+            c.expiresAt > Date.now(),
+        )
+        .at(-1);
+      if (same && same.lastSentAt > Date.now() - 60_000) throw new ConfirmationError('cooldown');
+      for (const c of confirmations) {
+        if (
+          c.action === preview.action &&
+          c.householdId === preview.householdId &&
+          sameIds(c.targets, preview.targetIds) &&
+          c.usedAt === null
+        )
+          c.usedAt = Date.now();
+      }
+      const code = randomDigits(6);
+      const linkToken = randomHex(32);
+      const rec = {
+        id: id('confirm'),
+        action: preview.action,
+        householdId: preview.householdId,
+        targets: [...preview.targetIds],
+        code,
+        linkToken,
+        preview,
+        attempts: 0,
+        expiresAt: Date.now() + 15 * 60 * 1000,
+        usedAt: null as number | null,
+        lastSentAt: Date.now(),
+        createdAt: Date.now(),
+      };
+      confirmations.push(rec);
+      confirmMailbox.push({
+        toMasked: preview.emailMasked,
+        code,
+        linkToken,
+        confirmationId: rec.id,
+        preview,
+      });
+      const challenge: DestructiveChallenge = {
+        id: rec.id,
+        expiresAt: new Date(rec.expiresAt).toISOString(),
+        resendAfter: new Date(rec.lastSentAt + 60_000).toISOString(),
+        preview,
+      };
+      return Promise.resolve(challenge);
+    },
+    executeDestructive(confirmationId, creds) {
+      const rec = confirmations.find((c) => c.id === confirmationId);
+      if (!rec) throw new ConfirmationError('invalid');
+      if (rec.usedAt !== null) throw new ConfirmationError('used');
+      if (rec.expiresAt <= Date.now()) throw new ConfirmationError('expired');
+      if (rec.attempts >= 5) throw new ConfirmationError('locked');
+      const codeOk = creds.code?.trim() === rec.code;
+      const linkOk = creds.linkToken?.trim() === rec.linkToken;
+      if (!codeOk && !linkOk) {
+        rec.attempts += 1;
+        if (rec.attempts >= 5) throw new ConfirmationError('locked');
+        throw new ConfirmationError('invalid');
+      }
+      rec.usedAt = Date.now();
+      rec.attempts += 1;
+      return Promise.resolve(performDestructive(rec.action, rec.householdId, rec.targets));
+    },
+    executeDestructiveDirect(input) {
+      const preview = buildPreview(input.action, input.householdId, [...input.targets]);
+      if (preview.requiresEmail) throw new ConfirmationError('required');
+      return Promise.resolve(
+        performDestructive(preview.action, preview.householdId, [...preview.targetIds]),
+      );
+    },
   };
   const dupKeys = new Map<string, string>();
   let currentReceiptId: string | null = null;
+
+  function randomDigits(n: number): string {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return String((buf[0] ?? 0) % 10 ** n).padStart(n, '0');
+  }
+  function randomHex(bytes: number): string {
+    const buf = new Uint8Array(bytes);
+    crypto.getRandomValues(buf);
+    return [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  function sameIds(a: readonly string[], b: readonly string[]): boolean {
+    const aa = [...a].sort();
+    const bb = [...b].sort();
+    return aa.length === bb.length && aa.every((v, i) => v === bb[i]);
+  }
+  function accountHasActivity(aid: string): boolean {
+    return (
+      transactions.some((t) => t.accountId === aid && t.deletedAt === null) ||
+      transfers.some(
+        (t) => t.deletedAt === null && (t.fromAccountId === aid || t.toAccountId === aid),
+      )
+    );
+  }
+  function maskEmail(email: string): string {
+    const at = email.indexOf('@');
+    if (at < 1) return '***';
+    return `${email[0]}***${email.slice(at)}`;
+  }
+  function buildPreview(
+    action: DestructiveAction,
+    householdId: string,
+    rawTargets: string[],
+  ): DestructivePreview {
+    if (!isDestructiveAction(action)) throw new ValidationError('action', 'invalid');
+    const h = household(householdId);
+    const emptyCounts = {
+      transactions: 0,
+      transfers: 0,
+      members: 0,
+      contributions: 0,
+      receipts: 0,
+    };
+    const base = {
+      action,
+      householdId,
+      householdName: h.name,
+      emailMasked: maskEmail('max@test.local'),
+      lastMember: false,
+    };
+    if (action === 'delete_household') {
+      const mem = members.get(householdId) ?? [];
+      const tx = transactions.filter((t) => t.householdId === householdId && t.deletedAt === null);
+      const tr = transfers.filter((t) => t.householdId === householdId && t.deletedAt === null);
+      const recs = receipts.filter(
+        (r) => r.householdId === householdId && r.status !== 'discarded',
+      );
+      return {
+        ...base,
+        targetIds: [householdId],
+        targetName: h.name,
+        requiresEmail: true,
+        counts: {
+          ...emptyCounts,
+          members: mem.length,
+          transactions: tx.length,
+          transfers: tr.length,
+          receipts: recs.length,
+        },
+      };
+    }
+    if (action === 'archive_account') {
+      const acc = accounts.find((a) => a.id === rawTargets[0] && a.householdId === householdId);
+      if (!acc) throw new NotFoundError('Account not found');
+      const txN = transactions.filter((t) => t.accountId === acc.id && t.deletedAt === null).length;
+      const trN = transfers.filter(
+        (t) => t.deletedAt === null && (t.fromAccountId === acc.id || t.toAccountId === acc.id),
+      ).length;
+      return {
+        ...base,
+        targetIds: [acc.id],
+        targetName: acc.name,
+        requiresEmail: txN > 0 || trN > 0,
+        counts: { ...emptyCounts, transactions: txN, transfers: trN },
+      };
+    }
+    if (action === 'delete_transactions_bulk') {
+      const list = rawTargets.map((tid) => {
+        const t = transactions.find(
+          (x) => x.id === tid && x.householdId === householdId && x.deletedAt === null,
+        );
+        if (!t) throw new NotFoundError('Transaction not found');
+        return t;
+      });
+      return {
+        ...base,
+        targetIds: list.map((t) => t.id),
+        targetName: null,
+        requiresEmail: true,
+        counts: { ...emptyCounts, transactions: list.length },
+      };
+    }
+    if (action === 'remove_member') {
+      const uid = rawTargets[0];
+      if (!uid) throw new ValidationError('targets', 'invalid');
+      const mem = (members.get(householdId) ?? []).find((m) => m.userId === uid);
+      if (!mem) throw new NotFoundError('Member not found');
+      const others = (members.get(householdId) ?? []).filter((m) => m.userId !== uid);
+      return {
+        ...base,
+        targetIds: [uid],
+        targetName: mem.displayName,
+        requiresEmail: true,
+        lastMember: others.length === 0,
+        counts: { ...emptyCounts, members: others.length + 1 },
+      };
+    }
+    if (action === 'delete_goal') {
+      const gid = rawTargets[0];
+      if (!gid) throw new ValidationError('targets', 'invalid');
+      const g = planning.inspectGoal(gid);
+      if (g.householdId !== householdId) throw new NotFoundError('Goal not found');
+      return {
+        ...base,
+        targetIds: [g.id],
+        targetName: g.name,
+        requiresEmail: g.contributions > 0,
+        counts: { ...emptyCounts, contributions: g.contributions },
+      };
+    }
+    const recs = receipts.filter((r) => r.householdId === householdId && r.status !== 'discarded');
+    return {
+      ...base,
+      targetIds: [householdId],
+      targetName: h.name,
+      requiresEmail: recs.length > 0,
+      counts: { ...emptyCounts, receipts: recs.length },
+    };
+  }
+  function performDestructive(
+    action: DestructiveAction,
+    householdId: string,
+    targets: string[],
+  ): DestructiveExecuteResult {
+    if (action === 'delete_household') {
+      void repo.deleteHousehold(householdId);
+      return { ok: true, action };
+    }
+    if (action === 'archive_account') {
+      const a = accounts.find((x) => x.id === targets[0]);
+      if (!a) throw new NotFoundError();
+      accounts[accounts.indexOf(a)] = { ...a, archived: true, isActive: false };
+      return { ok: true, action };
+    }
+    if (action === 'delete_transactions_bulk') {
+      let n = 0;
+      for (const tid of targets) {
+        const t = transactions.find((x) => x.id === tid && x.deletedAt === null);
+        if (!t) throw new NotFoundError();
+        transactions[transactions.indexOf(t)] = { ...t, deletedAt: new Date().toISOString() };
+        n += 1;
+      }
+      return { ok: true, action, deleted: n };
+    }
+    if (action === 'remove_member') {
+      const list = members.get(householdId) ?? [];
+      const others = list.filter((m) => m.userId !== targets[0]);
+      if (others.length === 0) {
+        void repo.deleteHousehold(householdId);
+        return { ok: true, action, householdDeleted: true };
+      }
+      members.set(householdId, others);
+      return { ok: true, action, householdDeleted: false };
+    }
+    if (action === 'delete_goal') {
+      const goalId = targets[0];
+      if (!goalId) throw new NotFoundError();
+      void planning.deleteGoalConfirmed(goalId);
+      return { ok: true, action };
+    }
+    const paths: string[] = [];
+    let n = 0;
+    for (const r of [...receipts]) {
+      if (r.householdId !== householdId || r.status === 'discarded') continue;
+      if (r.storagePath) paths.push(r.storagePath);
+      receipts[receipts.indexOf(r)] = { ...r, status: 'discarded' };
+      n += 1;
+      for (const t of transactions.filter((x) => x.receiptId === r.id && x.deletedAt === null))
+        transactions[transactions.indexOf(t)] = { ...t, deletedAt: new Date().toISOString() };
+    }
+    return { ok: true, action, deleted: n, storagePaths: paths };
+  }
 
   function priceTransfer(
     from: Account,
@@ -1048,6 +1370,7 @@ export function createMemoryRepository(
     categoryRules,
     receipts,
     receiptImages,
+    confirmMailbox,
     recordAiCost(householdId: string, costUsd: number) {
       aiCosts.push({ householdId, costUsd });
     },

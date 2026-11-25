@@ -3,6 +3,7 @@ import { type Money, money } from '../money/money.js';
 import { type InstantInput, now } from '../time/instant.js';
 import { type LocalDate, localDateOf, parseLocalDate } from '../time/local-date.js';
 import { householdMonthOf, previousHouseholdMonth } from '../time/period.js';
+import type { DestructiveCredentials } from './destructive.js';
 import { NotFoundError, ValidationError } from './errors.js';
 import { type GoalForecast, type GoalStatus, forecastGoals, goalOrder } from './goal-forecast.js';
 import type { GoalContributionRow, GoalRow, Household } from './model.js';
@@ -253,7 +254,11 @@ export function createGoalService(repo: FinanceRepository, clock: () => InstantI
       return toGoal(await repo.updateGoal(goalId, rec), base);
     },
 
-    async remove(goalId: string): Promise<void> {
+    async remove(goalId: string, creds?: DestructiveCredentials): Promise<void> {
+      if (creds) {
+        await repo.executeDestructive(creds.id, creds);
+        return;
+      }
       await repo.deleteGoal(goalId);
     },
 

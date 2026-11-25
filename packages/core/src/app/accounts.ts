@@ -2,6 +2,7 @@ import { type CurrencyCode, isCurrencyCode } from '../money/currency.js';
 import { type Money, money } from '../money/money.js';
 import { MoneyParseError, parseMoney } from '../money/parse.js';
 import { ValidationError } from './errors.js';
+import type { DestructiveCredentials } from './destructive.js';
 import type { LocalDate } from '../time/local-date.js';
 import { ACCOUNT_TYPES, type Account, type AccountType, type AccountValuation } from './model.js';
 import { loadHousehold } from './shared.js';
@@ -148,7 +149,10 @@ export function createAccountService(repo: FinanceRepository) {
       return repo.updateAccount(account.id, patch);
     },
 
-    archive: (account: Account) => repo.updateAccount(account.id, { archived: true }),
+    archive: (account: Account, creds?: DestructiveCredentials) =>
+      creds
+        ? repo.executeDestructive(creds.id, creds).then(() => undefined)
+        : repo.updateAccount(account.id, { archived: true }).then(() => undefined),
     restore: (account: Account) => repo.updateAccount(account.id, { archived: false }),
   };
 }

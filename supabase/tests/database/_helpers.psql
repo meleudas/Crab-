@@ -68,6 +68,76 @@ returns uuid language sql stable as $$ select current_setting('tests.' || p_key)
 create or replace function tests.val(p_key text)
 returns text language sql stable as $$ select current_setting('tests.' || p_key) $$;
 
+
+-- Виклик підтвердження з відомим кодом (для тестів критичних видалень).
+create or replace function tests.issue_confirmation(
+  p_action text,
+  p_household_id uuid,
+  p_targets uuid[],
+  p_code text default '123456',
+  p_link text default 'link-token-for-tests-000000000000000000000000'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, extensions, private, auth
+as $$
+declare
+  uid uuid := (select auth.uid());
+  preview jsonb;
+  new_id uuid := gen_random_uuid();
+  targets uuid[];
+begin
+  if uid is null then
+    raise exception 'tests.issue_confirmation requires login';
+  end if;
+  preview := public.preview_destructive_action(p_action, p_household_id, p_targets);
+  targets := private.sorted_uuids(array(select jsonb_array_elements_text(coalesce(preview -> 'target_ids', '[]'::jsonb))::uuid));
+  insert into private.destructive_confirmations (
+    id, user_id, household_id, action, target_ids, code_hash, link_hash, preview, expires_at
+  ) values (
+    new_id, uid, p_household_id, p_action, targets,
+    extensions.crypt(p_code, extensions.gen_salt('bf', 4)),
+    private.token_hash(p_link),
+    preview,
+    now() + interval '15 minutes'
+  );
+  return new_id;
+end;
+$$;
+
+create or replace function tests.confirm_execute(
+  p_action text,
+  p_household_id uuid,
+  p_targets uuid[],
+  p_code text default '123456'
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public, tests
+as $$
+declare
+  cid uuid;
+  result jsonb;
+begin
+  cid := tests.issue_confirmation(p_action, p_household_id, p_targets, p_code);
+  result := public.execute_destructive_confirmation(cid, p_code, null);
+  return result;
+end;
+$$;
+
+create or replace function tests.expire_confirmation(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, private
+as $$
+begin
+  update private.destructive_confirmations set expires_at = now() - interval '1 minute' where id = p_id;
+end;
+$$;
+
 grant execute on all functions in schema tests to anon, authenticated, service_role;
 
 -- ---------- Спільний сценарій ----------------------------------------------------------

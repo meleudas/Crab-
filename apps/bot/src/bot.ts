@@ -61,6 +61,7 @@ import { onAiInjection } from './ai-security.js';
 import { createAdvisorFlow } from './advisor-flow.js';
 import { createPlanningFlow } from './planning-flow.js';
 import { createReceiptFlow } from './receipt-flow.js';
+import { createDestructiveFlow } from './destructive-flow.js';
 import * as T from './texts.js';
 
 export interface BotDeps {
@@ -194,6 +195,10 @@ export function createBot(deps: BotDeps) {
     });
   }
 
+  const destructive = createDestructiveFlow((chatId, text) =>
+    send(chatId, text).then(() => undefined),
+  );
+
   async function reply(chatId: number, text: string, keyboard?: InlineKeyboard): Promise<void> {
     await send(chatId, text, keyboard);
   }
@@ -297,6 +302,9 @@ export function createBot(deps: BotDeps) {
         return planning.cmdPayments(ctx);
       case '/undo':
         return cmdUndo(ctx);
+      case '/confirm':
+        await destructive.handleCode(ctx, args[0] ? `/confirm ${args[0]}` : '/confirm');
+        return;
       case '/account':
         return cmdAccount(ctx);
       case '/household':
@@ -315,6 +323,7 @@ export function createBot(deps: BotDeps) {
           await resolveCalls(ctx, d, false);
           await closeCard(d, '❌ Скасовано.');
         }
+        destructive.clear(chatId);
         return reply(
           chatId,
           cancelled.length > 0 ? 'Чернетку скасовано.' : 'Немає незбережених чернеток.',
@@ -327,6 +336,7 @@ export function createBot(deps: BotDeps) {
 
   // ---------------------------------------------------------------- текст → чернетка
   async function onText(ctx: Ctx, text: string, message: TgMessage): Promise<void> {
+    if (await destructive.handleCode(ctx, text)) return;
     const waiting = await ctx.session.drafts.findAwaiting(ctx.chatId);
     if (waiting?.kind === 'receipt') {
       if (await receipts.onText(ctx, waiting, text)) return;
