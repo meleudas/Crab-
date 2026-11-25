@@ -32,12 +32,11 @@ export const OPENROUTER_DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
 export const OPENROUTER_APP_TITLE = 'Crab';
 export const OPENROUTER_DEFAULT_SITE_URL = 'https://github.com/meleudas/Crab-';
 
-/** Найдешевші моделі, що пройшли живий прогін 25.11.2026 (див. SPEC §13 п. 72). */
-export const OPENROUTER_DEFAULT_PARSE_MODEL = 'upstage/solar-mini-4-5';
-export const OPENROUTER_DEFAULT_VISION_MODEL = 'google/gemma-3-12b-it';
-export const OPENROUTER_DEFAULT_ADVISOR_MODEL = 'mistralai/mistral-nemo';
-/** Найдешевша задокументована multimodal-модель з audio input; живий голос не перевірено (OpenRouter 402, баланс < $0.50). */
-export const OPENROUTER_DEFAULT_VOICE_MODEL = 'google/gemini-2.5-flash-lite';
+export const OPENROUTER_DEFAULT_PARSE_MODEL = 'openai/gpt-4o-mini';
+export const OPENROUTER_DEFAULT_VISION_MODEL = 'openai/gpt-4.1-mini';
+export const OPENROUTER_DEFAULT_ADVISOR_MODEL = 'openai/gpt-4.1';
+/** Gemini 2.5 Flash: дешева, стабільна, приймає audio input (ogg/wav/mp3) через chat completions. */
+export const OPENROUTER_DEFAULT_VOICE_MODEL = 'google/gemini-2.5-flash';
 
 export const OPENAI_DEFAULT_PARSE_MODEL = OPENROUTER_DEFAULT_PARSE_MODEL;
 export const OPENAI_DEFAULT_RECEIPT_MODEL = OPENROUTER_DEFAULT_VISION_MODEL;
@@ -177,7 +176,7 @@ interface ChatResponse {
  * OpenRouter через fetch (без SDK — працює однаково в Node і в Deno/Edge Functions).
  * Парсинг і чеки: Chat Completions зі structured output (json_schema, strict), temperature 0;
  * якщо провайдер схему відхиляє — повтор з json_object, далі без формату, і витяг JSON з тексту.
- * Голос: Chat Completions з `input_audio` (за замовчуванням google/gemini-2.5-flash-lite).
+ * Голос: Chat Completions з `input_audio` (за замовчуванням google/gemini-2.5-flash).
  * Вартість: `usage: { include: true }` і `usage.cost` відповіді, інакше запасна таблиця.
  */
 export function createOpenRouterProvider(config: OpenRouterConfig): AiProvider {

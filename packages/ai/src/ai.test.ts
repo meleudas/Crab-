@@ -360,7 +360,7 @@ describe('OpenRouter provider (fake fetch, без ключа)', () => {
     expect(call?.url).toBe('https://openrouter.ai/api/v1/chat/completions');
     const body = JSON.parse(call?.init.body as string) as Record<string, unknown>;
     expect(body).toMatchObject({
-      model: 'upstage/solar-mini-4-5',
+      model: 'openai/gpt-4o-mini',
       temperature: 0,
       usage: { include: true },
       response_format: { type: 'json_schema', json_schema: { name: 'x', strict: true } },
@@ -490,7 +490,7 @@ describe('OpenRouter provider (fake fetch, без ключа)', () => {
 
   it('transcribes voice via chat completions with input_audio', async () => {
     const f = fakeFetch(200, {
-      model: 'google/gemini-2.5-flash-lite',
+      model: 'google/gemini-2.5-flash',
       choices: [{ message: { content: ' кава шістдесят п’ять ' } }],
       usage: { prompt_tokens: 80, completion_tokens: 12, cost: 0.00004 },
     });
@@ -504,7 +504,7 @@ describe('OpenRouter provider (fake fetch, без ключа)', () => {
     });
     expect(res).toMatchObject({
       text: 'кава шістдесят п’ять',
-      model: 'google/gemini-2.5-flash-lite',
+      model: 'google/gemini-2.5-flash',
       usage: { inputTokens: 80, outputTokens: 12, costUsd: 0.00004 },
     });
     expect(f.calls[0]?.url).toBe('https://openrouter.ai/api/v1/chat/completions');
@@ -513,7 +513,7 @@ describe('OpenRouter provider (fake fetch, без ключа)', () => {
       usage: unknown;
       messages: { content: { type: string; input_audio?: { format: string; data: string } }[] }[];
     };
-    expect(body.model).toBe('google/gemini-2.5-flash-lite');
+    expect(body.model).toBe('google/gemini-2.5-flash');
     expect(body.usage).toEqual({ include: true });
     const audio = body.messages[0]?.content.find((c) => c.type === 'input_audio');
     expect(audio?.input_audio?.format).toBe('ogg');
