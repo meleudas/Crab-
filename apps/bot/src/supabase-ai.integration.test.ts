@@ -4,7 +4,7 @@
  * Пропускається без SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_JWT_SECRET.
  */
 import { randomInt, randomUUID } from 'node:crypto';
-import { type JsonCompletionRequest, createFakeAiProvider } from '@crab/ai';
+import { type JsonCompletionRequest, ENTRY_PROMPT_VERSION, createFakeAiProvider } from '@crab/ai';
 import { createFinanceServices } from '@crab/core';
 import { type CrabSupabaseClient, createSupabaseFinanceRepository } from '@crab/supabase';
 import { createClient } from '@supabase/supabase-js';
@@ -133,7 +133,7 @@ describe.skipIf(!enabled)('бот фази 5 + Supabase (інтеграція)',
       {
         purpose: 'parse_entry',
         provider: 'fake',
-        prompt_version: 'entry-v1',
+        prompt_version: ENTRY_PROMPT_VERSION,
         status: 'ok',
         accepted: true,
         corrected: false,
