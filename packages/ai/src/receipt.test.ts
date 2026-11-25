@@ -264,7 +264,7 @@ describe('OpenRouter vision-запит', () => {
       model: string;
       messages: { role: string; content: unknown }[];
     };
-    expect(body.model).toBe('openai/gpt-4.1-mini');
+    expect(body.model).toBe('google/gemma-3-12b-it');
     expect(body.messages[1]?.content).toEqual([
       { type: 'text', text: 'u' },
       { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/', detail: 'high' } },

@@ -4,6 +4,10 @@
  * Актуальні ціни: https://openrouter.ai/models. Невідома модель → 0.
  */
 const TOKEN_PRICES: Readonly<Record<string, { input: number; output: number }>> = {
+  'upstage/solar-mini-4-5': { input: 0.01, output: 0.04 },
+  'mistralai/mistral-nemo': { input: 0.029, output: 0.03 },
+  'google/gemma-3-12b-it': { input: 0.05, output: 0.15 },
+  'qwen/qwen3.7-flash': { input: 0.03, output: 0.13 },
   'openai/gpt-4o-mini': { input: 0.15, output: 0.6 },
   'gpt-4o-mini': { input: 0.15, output: 0.6 },
   'openai/gpt-4.1-mini': { input: 0.4, output: 1.6 },
