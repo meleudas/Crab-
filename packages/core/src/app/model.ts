@@ -10,7 +10,7 @@ export type AccountType = 'cash' | 'card' | 'bank' | 'savings' | 'debt';
 export type CategoryKind = 'expense' | 'income';
 export type TransactionType = 'expense' | 'income';
 export type TransactionSource =
-  'manual' | 'telegram_text' | 'telegram_voice' | 'receipt' | 'import';
+  'manual' | 'telegram_text' | 'telegram_voice' | 'receipt' | 'import' | 'recurring';
 
 export const ACCOUNT_TYPES: readonly AccountType[] = ['card', 'cash', 'bank', 'savings', 'debt'];
 
@@ -165,8 +165,12 @@ export interface MemberSettings {
   readonly role: HouseholdRole;
   readonly displayName: string;
   readonly defaultAccountId: string | null;
-  /** Надсилати мені в Telegram алерти бюджетів (фаза 5). */
+  /** Надсилати мені в Telegram алерти бюджетів і зміни цін підписок (фази 5, 7). */
   readonly budgetAlerts: boolean;
+  /** Нагадування про мої регулярні платежі в день оплати (фаза 7). */
+  readonly recurringReminders: boolean;
+  /** Щотижневий дайджест у неділю ввечері (фаза 7). */
+  readonly weeklyDigest: boolean;
 }
 
 /**
@@ -257,4 +261,96 @@ export interface AiUsageToday {
   readonly spentUsd: number;
   readonly limitUsd: number;
   readonly localDate: LocalDate;
+}
+
+// ---------------------------------------------------------------- фаза 7: цілі й регулярні платежі
+
+/** Ціль накопичення (SPEC M7). Суми — у базовій валюті household, мінімальні одиниці. */
+export interface GoalRow {
+  readonly id: string;
+  readonly householdId: string;
+  readonly userId: string;
+  readonly name: string;
+  readonly targetMinor: bigint;
+  readonly deadline: LocalDate | null;
+  /** Рахунок, де лежать гроші цілі (довідково: внески баланс не змінюють). */
+  readonly accountId: string | null;
+  /** 1 — найвищий пріоритет. */
+  readonly priority: number;
+  readonly isShared: boolean;
+  readonly archivedAt: string | null;
+  readonly createdAt: string;
+  /** Сума внесків (зняття — відʼємні внески). */
+  readonly savedMinor: bigint;
+  readonly contributions: number;
+  readonly lastContributionOn: LocalDate | null;
+}
+
+/** Явний «внесок» у ціль (рішення фази 7: окрема дія, не з переказів). */
+export interface GoalContributionRow {
+  readonly id: string;
+  readonly householdId: string;
+  readonly goalId: string;
+  readonly userId: string;
+  /** Відʼємний — зняття. */
+  readonly amountMinor: bigint;
+  readonly localDate: LocalDate;
+  readonly note: string | null;
+  readonly createdAt: string;
+}
+
+export type RecurringFrequency = 'weekly' | 'monthly' | 'yearly';
+
+/** Регулярний платіж (SPEC M8): сума, періодичність, наступна дата. */
+export interface RecurringPayment {
+  readonly id: string;
+  readonly householdId: string;
+  readonly userId: string;
+  readonly name: string;
+  readonly type: TransactionType;
+  /** У валюті рахунку. */
+  readonly amount: Money;
+  readonly accountId: string;
+  readonly categoryId: string | null;
+  /** За ним вручну записана оплата закриває нагадування і шукаються зміни ціни. */
+  readonly merchant: string | null;
+  readonly frequency: RecurringFrequency;
+  /** Кожні N тижнів/місяців/років. */
+  readonly intervalCount: number;
+  /** Дата, від якої рахується розклад. */
+  readonly anchorDate: LocalDate;
+  readonly nextDue: LocalDate;
+  readonly remind: boolean;
+  readonly isShared: boolean;
+  readonly active: boolean;
+  readonly createdAt: string;
+}
+
+export type OccurrenceStatus = 'pending' | 'recorded' | 'skipped';
+
+/** Настала дата платежу: чекає «Записати» / «Пропустити». */
+export interface RecurringOccurrence {
+  readonly id: string;
+  readonly householdId: string;
+  readonly paymentId: string;
+  readonly dueDate: LocalDate;
+  /** Очікувана сума. */
+  readonly amount: Money;
+  readonly status: OccurrenceStatus;
+  readonly transactionId: string | null;
+  readonly resolvedAt: string | null;
+}
+
+/** Рядок `recurring_commitments`: незакритий випадок або майбутня дата в періоді. */
+export interface RecurringCommitmentRow {
+  readonly paymentId: string;
+  /** null — дата ще не настала. */
+  readonly occurrenceId: string | null;
+  readonly dueDate: LocalDate;
+  readonly type: TransactionType;
+  readonly categoryId: string | null;
+  readonly amountMinor: bigint;
+  readonly currency: CurrencyCode;
+  /** У базовій валюті; null — немає курсу. */
+  readonly baseAmountMinor: bigint | null;
 }

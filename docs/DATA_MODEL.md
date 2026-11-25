@@ -207,3 +207,28 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 - **Алерти**: прибрано `unique (budget_id, user_id, local_date)`; лишається «рівень раз на бюджетний місяць» (лише перетин порогу). `bot_claim_jobs` повертає ще `time_zone` household. `bot_defer_job(id, until)` відкладає задачу (тихі години) без витрати спроби.
 
 Тести: `11_receipts` (шлях і бакет, політики Storage, розбір, видимість особистих чеків, групи й залишок округлення, ідемпотентність, блок розбіжності, дублі, undo, скасування, ліміт AI, алерти лише при перетині, `time_zone`, відкладення задач).
+
+## Фаза 7: цілі, регулярні платежі, резерв бюджетів, дайджест
+
+Міграція `20261124230000_phase7_goals_recurring.sql`, тести — `supabase/tests/database/12_goals_recurring.test.sql`.
+
+### Цілі
+
+- `goals` — назва, сума (мінорні одиниці базової валюти household), дедлайн, довідковий рахунок, пріоритет 1–5, `is_shared`, `archived_at`. Особисту ціль бачать автор і owner, спільну — усі учасники.
+- `goal_contributions` — явні внески (сума ≠ 0; відʼємна — зняття). Внести можна у спільну ціль (будь-хто з учасників) або у свою; в архівну — ні. `list_goals(hid)` повертає цілі з сумою внесків, кількістю й датою останнього.
+- Прогноз рахує ядро (`forecastGoals`): середні заощадження за 3 останні повні бюджетні місяці, цілі по черзі за пріоритетом.
+
+### Регулярні платежі
+
+- `recurring_payments` — назва, тип, сума у валюті рахунку, рахунок, категорія (тип має збігатися), продавець, періодичність `weekly | monthly | yearly` × `interval_count`, `anchor_date`, `next_due`, `remind`, `is_shared`, `active`. Дату N-ї оплати рахує `private.recurring_date` (рахується від `anchor_date`, тож кінець місяця не «зʼїжджає»: 31.01 → 28.02 → 31.03). Службовий `next_seq` змінюють лише тригери.
+- `recurring_occurrences` — випадки оплати `pending | recorded | skipped` (унікально `payment_id + due_date`), звʼязок із транзакцією.
+- `record_recurring_occurrence(occ, amount?, date?, account?)` створює транзакцію через `create_transaction` (джерело `recurring`, ключ ідемпотентності `recurring:<occ>`); `skip_recurring_occurrence(occ)`. Повторна дія на закритому випадку — 55000 (у ядрі `ConflictError`).
+- Тригер `tg_transactions_match_recurring`: ручна транзакція з тим самим продавцем (без регістру/пробілів) у межах ±7 днів від дати закриває випадок або записує його і зсуває розклад.
+- `recurring_commitments(hid, from, to)` — незакриті випадки й майбутні дати в періоді з сумою в базовій валюті (`valuation_rate`); з них ядро рахує «заплановано» в бюджетах (`BudgetLine.committed / projected / projectedStatus`). `budget_status` і push-алерти — лише фактичні витрати.
+
+### Черги, розклад, сповіщення
+
+- Нові види задач `private.jobs`: `recurring_due` (dedupe `recurring_due:<occ>`), `price_check` (тригер на витрати з продавцем, раз на household і день), `weekly_digest` (раз на тиждень на household).
+- `private.schedule_recurring(now)` — pg_cron `schedule-recurring` (`3 * * * *`); `private.enqueue_weekly_digests(now)` — `weekly-digests` (`7 * * * *`, неділя з 19:00 за часом household). `public.bot_run_schedules(now)` (лише service_role) запускає обидва — для оточень без pg_cron.
+- `bot_recurring_reminder(occ)`, `bot_digest_recipients(hid)`, `claim_price_alert(tx)` + таблиця `price_alerts` (одне попередження на транзакцію і отримувача).
+- `profiles.notify_recurring_telegram`, `profiles.notify_digest_telegram` (+ `notify_budget_telegram` для алертів і змін цін); `set_notification_prefs(hid, budget?, recurring?, digest?)`; `my_member_settings` повертає всі три.

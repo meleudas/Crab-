@@ -3,7 +3,7 @@ import { assertMonthStartDay } from '../time/period.js';
 import { isValidTimeZone, DEFAULT_TIME_ZONE } from '../time/timezone.js';
 import { ValidationError } from './errors.js';
 import type { Household } from './model.js';
-import type { FinanceRepository, HouseholdPatchRecord } from './ports.js';
+import type { FinanceRepository, HouseholdPatchRecord, NotificationPrefsRecord } from './ports.js';
 
 function required(value: string, field: string, max: number): string {
   const v = value.trim().replace(/\s+/g, ' ');
@@ -88,6 +88,9 @@ export function createHouseholdService(repo: FinanceRepository) {
     /** Алерти бюджетів у Telegram для мене в цьому household. */
     setBudgetNotifications: (householdId: string, enabled: boolean) =>
       repo.setBudgetNotifications(householdId, enabled),
+    /** Фаза 7: алерти (бюджети й ціни), нагадування про платежі, щотижневий дайджест. */
+    setNotificationPrefs: (householdId: string, prefs: NotificationPrefsRecord) =>
+      repo.setNotificationPrefs(householdId, prefs),
 
     /** Витрати household на AI сьогодні і денний ліміт (фаза 6). */
     aiUsage: (householdId: string) => repo.aiUsageToday(householdId),

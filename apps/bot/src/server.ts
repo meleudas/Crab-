@@ -54,7 +54,7 @@ export async function runPolling(
 ): Promise<void> {
   let offset = 0;
   const timer = setInterval(() => {
-    bot.notifier.drain().catch((error: unknown) => {
+    bot.notifier.drain(20, { schedules: true }).catch((error: unknown) => {
       console.error('notifier error', error);
     });
   }, 60_000);

@@ -20,6 +20,13 @@ import type {
   Household,
   Member,
   PeriodTotalRow,
+  GoalContributionRow,
+  GoalRow,
+  OccurrenceStatus,
+  RecurringCommitmentRow,
+  RecurringFrequency,
+  RecurringOccurrence,
+  RecurringPayment,
   Transaction,
   TransactionSource,
   TransactionType,
@@ -129,6 +136,109 @@ export interface FinanceRepository {
   listBudgetLimits(householdId: string): Promise<BudgetLimitRow[]>;
   archiveBudget(id: string): Promise<void>;
   budgetStatus(filter: PeriodTotalsFilter): Promise<BudgetStatusRow[]>;
+
+  // фаза 7: сповіщення
+  setNotificationPrefs(householdId: string, prefs: NotificationPrefsRecord): Promise<void>;
+
+  // фаза 7: цілі
+  listGoals(householdId: string): Promise<GoalRow[]>;
+  createGoal(input: NewGoalRecord): Promise<GoalRow>;
+  updateGoal(id: string, patch: GoalPatchRecord): Promise<GoalRow>;
+  deleteGoal(id: string): Promise<void>;
+  listGoalContributions(goalId: string): Promise<GoalContributionRow[]>;
+  addGoalContribution(input: NewGoalContributionRecord): Promise<GoalContributionRow>;
+  deleteGoalContribution(id: string): Promise<void>;
+
+  // фаза 7: регулярні платежі
+  listRecurringPayments(householdId: string): Promise<RecurringPayment[]>;
+  createRecurringPayment(input: NewRecurringPaymentRecord): Promise<RecurringPayment>;
+  updateRecurringPayment(id: string, patch: RecurringPaymentPatchRecord): Promise<RecurringPayment>;
+  deleteRecurringPayment(id: string): Promise<void>;
+  listRecurringOccurrences(filter: OccurrenceFilter): Promise<RecurringOccurrence[]>;
+  /** «Записати»: транзакція з очікуваною (або виправленою) сумою; ідемпотентно. */
+  recordRecurringOccurrence(input: RecordOccurrenceRecord): Promise<Transaction>;
+  skipRecurringOccurrence(id: string): Promise<void>;
+  /** Резерв бюджету: незакриті випадки + майбутні дати в [from, to). */
+  recurringCommitments(filter: PeriodTotalsFilter): Promise<RecurringCommitmentRow[]>;
+}
+
+/** null/undefined — не змінювати. */
+export interface NotificationPrefsRecord {
+  budget?: boolean;
+  recurring?: boolean;
+  digest?: boolean;
+}
+
+export interface NewGoalRecord {
+  householdId: string;
+  name: string;
+  targetMinor: bigint;
+  deadline: LocalDate | null;
+  accountId: string | null;
+  priority: number;
+  isShared: boolean;
+}
+
+export interface GoalPatchRecord {
+  name?: string;
+  targetMinor?: bigint;
+  deadline?: LocalDate | null;
+  accountId?: string | null;
+  priority?: number;
+  isShared?: boolean;
+  archived?: boolean;
+}
+
+export interface NewGoalContributionRecord {
+  householdId: string;
+  goalId: string;
+  amountMinor: bigint;
+  localDate: LocalDate;
+  note: string | null;
+}
+
+export interface NewRecurringPaymentRecord {
+  householdId: string;
+  name: string;
+  type: TransactionType;
+  amountMinor: bigint;
+  accountId: string;
+  categoryId: string | null;
+  merchant: string | null;
+  frequency: RecurringFrequency;
+  intervalCount: number;
+  anchorDate: LocalDate;
+  remind: boolean;
+  isShared: boolean;
+}
+
+export interface RecurringPaymentPatchRecord {
+  name?: string;
+  type?: TransactionType;
+  amountMinor?: bigint;
+  accountId?: string;
+  categoryId?: string | null;
+  merchant?: string | null;
+  frequency?: RecurringFrequency;
+  intervalCount?: number;
+  anchorDate?: LocalDate;
+  remind?: boolean;
+  isShared?: boolean;
+  active?: boolean;
+}
+
+export interface OccurrenceFilter {
+  householdId: string;
+  status?: OccurrenceStatus;
+  paymentId?: string;
+  limit?: number;
+}
+
+export interface RecordOccurrenceRecord {
+  occurrenceId: string;
+  amountMinor?: bigint;
+  localDate?: LocalDate;
+  accountId?: string;
 }
 
 export interface AccountValuationRecord {

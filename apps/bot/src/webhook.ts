@@ -29,7 +29,7 @@ const json = (status: number, body: unknown) =>
  * `/telegram-bot/telegram/webhook`, а Node — `/telegram/webhook`.
  *
  * - `POST …/telegram/webhook` — апдейт Telegram; повтор того самого update_id відсікає bot_claim_update.
- * - `POST …/notify` — розібрати чергу алертів бюджетів (викликає pg_cron через pg_net).
+ * - `POST …/notify` — розклад платежів/дайджестів і черга сповіщень (викликає pg_cron через pg_net).
  * - `GET …/healthz`.
  */
 export function createRequestHandler(bot: Bot, options: WebhookOptions) {
@@ -45,7 +45,7 @@ export function createRequestHandler(bot: Bot, options: WebhookOptions) {
       const header = req.headers.get('x-crab-notifier-secret');
       if (!options.notifierSecret || !header || !sameSecret(header, options.notifierSecret))
         return new Response(null, { status: 401 });
-      const result = await bot.notifier.drain();
+      const result = await bot.notifier.drain(20, { schedules: true });
       return json(200, result);
     }
     if (req.method !== 'POST' || !path.endsWith('/telegram/webhook'))

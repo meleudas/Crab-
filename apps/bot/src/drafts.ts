@@ -1,6 +1,6 @@
 import type { CurrencyCode, LocalDate, TransactionType } from '@crab/core';
 
-export type DraftKind = 'transaction' | 'transfer' | 'receipt';
+export type DraftKind = 'transaction' | 'transfer' | 'receipt' | 'goal';
 export type DraftStatus = 'pending' | 'saved' | 'cancelled';
 /** Що бот чекає наступним текстовим повідомленням. */
 export type DraftAwaiting = 'amount' | 'date' | 'rate' | 'note';
@@ -29,6 +29,13 @@ export interface DraftPayload {
   ai?: DraftAi;
   /** Чек (фаза 6): стан картки поверх рядка receipts. */
   receipt?: DraftReceipt;
+  /** Внесок у ціль (фаза 7): бот чекає суму. */
+  goal?: DraftGoal;
+}
+
+export interface DraftGoal {
+  readonly goalId: string;
+  readonly name: string;
 }
 
 /**

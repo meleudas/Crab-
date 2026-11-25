@@ -52,6 +52,8 @@ export function Layout() {
           <NavLink to="/transfers">{t('nav.transfers')}</NavLink>
           <NavLink to="/accounts">{t('nav.accounts')}</NavLink>
           <NavLink to="/budgets">{t('nav.budgets')}</NavLink>
+          <NavLink to="/goals">{t('nav.goals')}</NavLink>
+          <NavLink to="/payments">{t('nav.payments')}</NavLink>
           <NavLink to="/receipts">{t('nav.receipts')}</NavLink>
           <NavLink to="/categories">{t('nav.categories')}</NavLink>
           <NavLink to="/settings">{t('nav.settings')}</NavLink>

@@ -8,6 +8,7 @@ import {
   today as todayIn,
 } from '@crab/core';
 import type { AlertStore, BotBackend, BotSession } from './backend.js';
+import { createPlanningJobs } from './planning-notifier.js';
 import type { TelegramApi } from './telegram.js';
 import * as T from './texts.js';
 
@@ -159,11 +160,23 @@ export function createBudgetNotifier(deps: NotifierDeps) {
   return {
     checkFor,
 
-    /** Розібрати чергу: викликає Edge Function за cron і бот після кожного збереження. */
-    async drain(limit = 20): Promise<{ jobs: number; sent: number }> {
+    /**
+     * Розібрати чергу: викликає Edge Function за cron (`schedules` — ще й розклад платежів і
+     * дайджестів, якщо в БД немає pg_cron) і бот після кожного збереження.
+     */
+    async drain(
+      limit = 20,
+      options: { schedules?: boolean } = {},
+    ): Promise<{ jobs: number; sent: number }> {
+      if (options.schedules) {
+        await deps.backend.runSchedules().catch((error: unknown) => {
+          log.error('schedules failed', error);
+        });
+      }
       const jobs = await deps.backend.claimBudgetJobs(limit);
       let sent = 0;
       const at = new Date(instantToISO(clock()));
+      const planned = await drainPlanning(limit, at);
       for (const job of jobs) {
         const until =
           deps.quietHours !== false && job.timeZone ? quietUntil(job.timeZone, at) : null;
@@ -189,9 +202,44 @@ export function createBudgetNotifier(deps: NotifierDeps) {
             .catch(() => undefined);
         }
       }
-      return { jobs: jobs.length, sent };
+      return { jobs: jobs.length + planned.jobs, sent: sent + planned.sent };
     },
   };
+
+  /** Задачі фази 7: нагадування про платежі, зміни цін, дайджест (тихі години — так само). */
+  async function drainPlanning(limit: number, at: Date): Promise<{ jobs: number; sent: number }> {
+    const planning = createPlanningJobs({
+      backend: deps.backend,
+      telegram: deps.telegram,
+      at: () => at,
+    });
+    let count = 0;
+    let sent = 0;
+    for (const kind of ['recurring_due', 'price_check', 'weekly_digest'] as const) {
+      const jobs = await deps.backend.claimJobs(kind, limit);
+      count += jobs.length;
+      for (const job of jobs) {
+        const until =
+          deps.quietHours !== false && job.timeZone ? quietUntil(job.timeZone, at) : null;
+        if (until) {
+          await deps.backend.deferJob(job.id, until.toISOString()).catch((error: unknown) => {
+            log.error(`${kind} job ${job.id} defer failed`, error);
+          });
+          continue;
+        }
+        try {
+          sent += await planning.handle(job);
+          await deps.backend.finishJob(job.id, null);
+        } catch (error) {
+          log.error(`${kind} job ${job.id} failed`, error);
+          await deps.backend
+            .finishJob(job.id, error instanceof Error ? error.message : String(error))
+            .catch(() => undefined);
+        }
+      }
+    }
+    return { jobs: count, sent };
+  }
 }
 
 export type BudgetNotifier = ReturnType<typeof createBudgetNotifier>;

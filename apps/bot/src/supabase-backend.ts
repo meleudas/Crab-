@@ -1,4 +1,10 @@
-import { type Json, type LocalDate, createFinanceServices } from '@crab/core';
+import {
+  type Json,
+  type LocalDate,
+  assertCurrencyCode,
+  createFinanceServices,
+  money,
+} from '@crab/core';
 import {
   type CrabSupabaseClient,
   createSupabaseFinanceRepository,
@@ -224,6 +230,13 @@ export function createSupabaseAlertStore(client: CrabSupabaseClient): AlertStore
       if (error) throw mapPostgrestError(error);
       return data;
     },
+    async claimPrice(transactionId) {
+      const { data, error } = await client.rpc('claim_price_alert', {
+        p_transaction_id: transactionId,
+      });
+      if (error) throw mapPostgrestError(error);
+      return data;
+    },
   };
 }
 
@@ -303,6 +316,50 @@ export function createSupabaseBotBackend(config: SupabaseBotConfig): BotBackend 
     },
     async budgetRecipients(householdId) {
       const { data, error } = await service.rpc('bot_budget_recipients', {
+        p_household_id: householdId,
+      });
+      check(error);
+      return (data ?? []).map((r) => ({ userId: r.user_id, chatId: r.telegram_user_id }));
+    },
+    async claimJobs(kind, limit) {
+      const { data, error } = await service.rpc('bot_claim_jobs', { p_kind: kind, p_limit: limit });
+      check(error);
+      return (data ?? []).map((j) => ({
+        id: String(j.id),
+        kind,
+        householdId: j.household_id,
+        payload:
+          j.payload !== null && typeof j.payload === 'object' && !Array.isArray(j.payload)
+            ? j.payload
+            : {},
+        attempts: j.attempts,
+        timeZone: j.time_zone,
+      }));
+    },
+    async runSchedules() {
+      check((await service.rpc('bot_run_schedules', {})).error);
+    },
+    async recurringReminder(occurrenceId) {
+      const { data, error } = await service.rpc('bot_recurring_reminder', {
+        p_occurrence_id: occurrenceId,
+      });
+      check(error);
+      const r = data?.[0];
+      if (!r) return null;
+      return {
+        occurrenceId: r.occurrence_id,
+        paymentId: r.payment_id,
+        householdId: r.household_id,
+        userId: r.user_id,
+        chatId: r.telegram_user_id,
+        name: r.name,
+        type: r.type,
+        amount: money(BigInt(r.amount_minor), assertCurrencyCode(r.currency)),
+        dueDate: r.due_date as LocalDate,
+      };
+    },
+    async digestRecipients(householdId) {
+      const { data, error } = await service.rpc('bot_digest_recipients', {
         p_household_id: householdId,
       });
       check(error);

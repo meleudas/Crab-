@@ -207,6 +207,12 @@ function BudgetRow({
     : t('budgets.total');
   const width = Math.min(100, Math.max(2, Math.round(line.usedPct)));
   const over = line.remaining.amount < 0n;
+  const hasCommitted = line.committed.amount > 0n;
+  const limitMinor = line.limit.amount > 0n ? line.limit.amount : 1n;
+  const projectedPct = Number((line.projected.amount * 1000n) / limitMinor) / 10;
+  const committedWidth = hasCommitted
+    ? Math.max(1, Math.min(100, Math.round(projectedPct)) - width)
+    : 0;
   return (
     <li className={`budget ${line.status}${line.category ? '' : ' total'}`}>
       <div className="breakdown-head">
@@ -216,7 +222,7 @@ function BudgetRow({
         </span>
       </div>
       <div
-        className="bar"
+        className="bar stacked"
         role="progressbar"
         aria-label={name}
         aria-valuemin={0}
@@ -224,6 +230,9 @@ function BudgetRow({
         aria-valuenow={Math.round(line.usedPct)}
       >
         <span style={{ width: `${String(width)}%` }} />
+        {committedWidth > 0 && (
+          <span className="committed-part" style={{ width: `${String(committedWidth)}%` }} />
+        )}
       </div>
       <div className="budget-foot small">
         <span className={`status ${line.status}`}>
@@ -256,6 +265,15 @@ function BudgetRow({
           </button>
         </span>
       </div>
+      {hasCommitted && (
+        <div className="small committed">
+          {t('budgets.committed', { amount: fmtMoney(line.committed, locale) })} ·{' '}
+          {t('budgets.projected', {
+            amount: fmtMoney(line.projected, locale),
+            status: t(`budgets.status.${line.projectedStatus}`),
+          })}
+        </div>
+      )}
       <div className="muted small">
         {line.inherited
           ? t('budgets.inherited', { month: fmtMonthKey(line.limitMonth, locale) })

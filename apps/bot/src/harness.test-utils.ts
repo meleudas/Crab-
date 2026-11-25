@@ -178,7 +178,12 @@ export async function createHarness(
       callback_query: {
         id: `cb-${String(updateId)}`,
         from: { id: TG_USER },
-        message: { message_id: message.messageId, date, chat: { id: CHAT, type: 'private' } },
+        message: {
+          message_id: message.messageId,
+          date,
+          chat: { id: CHAT, type: 'private' },
+          text: message.text,
+        },
         data: button.callback_data,
       },
     });

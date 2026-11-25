@@ -54,6 +54,7 @@ import type {
   TgUpdate,
   TgUser,
 } from './telegram.js';
+import { createPlanningFlow } from './planning-flow.js';
 import { createReceiptFlow } from './receipt-flow.js';
 import * as T from './texts.js';
 
@@ -130,6 +131,13 @@ export function createBot(deps: BotDeps) {
     ai,
     log,
     aiAllowed: (ctx) => aiAllowed(ctx),
+    budgetWarning: (ctx, date, categoryIds) => budgetWarning(ctx, date, categoryIds),
+    afterSave: () => notifier.drain().then(() => undefined),
+  });
+
+  const planning = createPlanningFlow({
+    telegram,
+    log,
     budgetWarning: (ctx, date, categoryIds) => budgetWarning(ctx, date, categoryIds),
     afterSave: () => notifier.drain().then(() => undefined),
   });
@@ -235,6 +243,10 @@ export function createBot(deps: BotDeps) {
         return cmdToday(ctx);
       case '/month':
         return cmdMonth(ctx);
+      case '/goals':
+        return planning.cmdGoals(ctx);
+      case '/payments':
+        return planning.cmdPayments(ctx);
       case '/undo':
         return cmdUndo(ctx);
       case '/account':
@@ -246,6 +258,10 @@ export function createBot(deps: BotDeps) {
         for (const d of cancelled) {
           if (d.kind === 'receipt') {
             await receipts.cancel(ctx, d);
+            continue;
+          }
+          if (d.kind === 'goal') {
+            await closeCard(d, '❌ Внесок скасовано.');
             continue;
           }
           await resolveCalls(ctx, d, false);
@@ -266,6 +282,8 @@ export function createBot(deps: BotDeps) {
     const waiting = await ctx.session.drafts.findAwaiting(ctx.chatId);
     if (waiting?.kind === 'receipt') {
       if (await receipts.onText(ctx, waiting, text)) return;
+    } else if (waiting?.kind === 'goal') {
+      if (await planning.onText(ctx, waiting, text)) return;
     } else if (waiting) {
       if (await answerAwaiting(ctx, waiting, text)) return;
       // це новий запис — попередня чернетка лишається з кнопками, але більше не чекає тексту
@@ -759,6 +777,7 @@ export function createBot(deps: BotDeps) {
     else if (data.startsWith('hh:')) notice = await pickHousehold(ctx, q, data.slice(3));
     else if (data.startsWith('d:')) notice = await onDraftButton(ctx, data);
     else if (data.startsWith('r:')) notice = await receipts.onButton(ctx, data);
+    else if (/^(g|gu|rc|rp):/.test(data)) notice = await planning.onButton(ctx, q, data);
     await telegram.answerCallbackQuery({
       callback_query_id: q.id,
       ...(notice ? { text: notice } : {}),
@@ -1117,7 +1136,7 @@ export function createBot(deps: BotDeps) {
     ]);
     const month = list.month;
     const title = month
-      ? `📊 ${monthName(month.key)} (${T.dateText(summary.from, '' as LocalDate)} – ${T.dateText(addDays(summary.to, -1), '' as LocalDate)})`
+      ? `📊 ${T.monthName(month.key)} (${T.dateText(summary.from, '' as LocalDate)} – ${T.dateText(addDays(summary.to, -1), '' as LocalDate)})`
       : '📊 Місяць';
     const lines = [
       title,
@@ -1138,8 +1157,10 @@ export function createBot(deps: BotDeps) {
       lines.push('', 'Бюджети:');
       for (const l of budgetLines) {
         const icon = l.status === 'exceeded' ? '🚨' : l.status === 'warning' ? '⚠️' : '✅';
+        const committed =
+          l.committed.amount > 0n ? ` · заплановано ще ${T.money(l.committed)}` : '';
         lines.push(
-          `${icon} ${l.category?.name ?? 'Загальний'}: ${T.money(l.spent)} з ${T.money(l.limit)} (${String(Math.round(l.usedPct))}%)`,
+          `${icon} ${l.category?.name ?? 'Загальний'}: ${T.money(l.spent)} з ${T.money(l.limit)} (${String(Math.round(l.usedPct))}%)${committed}`,
         );
       }
     }
@@ -1264,26 +1285,6 @@ export function createBot(deps: BotDeps) {
 }
 
 export type Bot = ReturnType<typeof createBot>;
-
-const MONTHS = [
-  'січень',
-  'лютий',
-  'березень',
-  'квітень',
-  'травень',
-  'червень',
-  'липень',
-  'серпень',
-  'вересень',
-  'жовтень',
-  'листопад',
-  'грудень',
-];
-function monthName(key: string): string {
-  const [y = '', m = '1'] = key.split('-');
-  const name = MONTHS[Number(m) - 1] ?? key;
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${y}`;
-}
 
 function parseDate(text: string, today: LocalDate): LocalDate | null {
   const offset = relativeDayOffset(text.trim());

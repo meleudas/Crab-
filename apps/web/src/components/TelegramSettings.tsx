@@ -41,15 +41,15 @@ export function TelegramSettings({ botUsername }: { botUsername: string | undefi
     onSuccess: () => queryClient.invalidateQueries({ queryKey: settingsKey(household.id) }),
   });
 
-  const setAlerts = useMutation({
-    mutationFn: (enabled: boolean) =>
-      services.households.setBudgetNotifications(household.id, enabled),
+  const setPrefs = useMutation({
+    mutationFn: (prefs: { budget?: boolean; recurring?: boolean; digest?: boolean }) =>
+      services.households.setNotificationPrefs(household.id, prefs),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: settingsKey(household.id) }),
   });
 
   const linked = current.data;
   const active = (accounts.data ?? []).filter((a) => !a.archived && a.isActive);
-  const error = create.error ?? unlink.error ?? setDefault.error ?? setAlerts.error;
+  const error = create.error ?? unlink.error ?? setDefault.error ?? setPrefs.error;
 
   return (
     <section className="card" aria-label={t('telegram.title')}>
@@ -121,21 +121,61 @@ export function TelegramSettings({ botUsername }: { botUsername: string | undefi
         </select>
       </Field>
       <p className="muted small">{t('telegram.defaultAccountHint')}</p>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={settings.data?.budgetAlerts ?? true}
-          disabled={!settings.data || setAlerts.isPending}
-          onChange={(e) => {
-            setAlerts.mutate(e.target.checked);
-          }}
-        />{' '}
-        {t('telegram.budgetAlerts')}
-      </label>
-      <p className="muted small">{t('telegram.budgetAlertsHint')}</p>
+      <PrefToggle
+        checked={settings.data?.budgetAlerts ?? true}
+        disabled={!settings.data || setPrefs.isPending}
+        label={t('telegram.budgetAlerts')}
+        hint={t('telegram.budgetAlertsHint')}
+        onChange={(v) => {
+          setPrefs.mutate({ budget: v });
+        }}
+      />
+      <PrefToggle
+        checked={settings.data?.recurringReminders ?? true}
+        disabled={!settings.data || setPrefs.isPending}
+        label={t('telegram.recurringReminders')}
+        hint={t('telegram.recurringRemindersHint')}
+        onChange={(v) => {
+          setPrefs.mutate({ recurring: v });
+        }}
+      />
+      <PrefToggle
+        checked={settings.data?.weeklyDigest ?? true}
+        disabled={!settings.data || setPrefs.isPending}
+        label={t('telegram.weeklyDigest')}
+        hint={t('telegram.weeklyDigestHint')}
+        onChange={(v) => {
+          setPrefs.mutate({ digest: v });
+        }}
+      />
       <ErrorBanner message={error ? errorMessage(t, error) : null} />
       <CategoryRules />
     </section>
+  );
+}
+
+function PrefToggle(props: {
+  checked: boolean;
+  disabled: boolean;
+  label: string;
+  hint: string;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={props.checked}
+          disabled={props.disabled}
+          onChange={(e) => {
+            props.onChange(e.target.checked);
+          }}
+        />{' '}
+        {props.label}
+      </label>
+      <p className="muted small">{props.hint}</p>
+    </>
   );
 }
 

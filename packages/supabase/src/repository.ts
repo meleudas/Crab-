@@ -30,6 +30,7 @@ import {
   money,
 } from '@crab/core';
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
+import { createSupabasePlanning } from './planning.js';
 
 export type CrabSupabaseClient = SupabaseClient<Database>;
 
@@ -49,6 +50,7 @@ export function mapPostgrestError(error: PostgrestError): DomainError {
     case '42501':
       return new ForbiddenError(message);
     case '23505':
+    case '55000':
       return new ConflictError(message);
     case '23514':
     case '23502':
@@ -292,6 +294,7 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
   }
 
   return {
+    ...createSupabasePlanning(client, { unwrap, check, toDbMinor, tx }),
     async listHouseholds(): Promise<Household[]> {
       const rows = unwrap(await client.rpc('my_households'));
       return rows.map((r) => {
@@ -382,6 +385,8 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
         // генератор типів вважає колонки RETURNS TABLE не-null; насправді може бути null
         defaultAccountId: row.default_account_id,
         budgetAlerts: row.notify_budget_telegram,
+        recurringReminders: row.notify_recurring_telegram,
+        weeklyDigest: row.notify_digest_telegram,
       };
     },
     async setBudgetNotifications(householdId, enabled) {

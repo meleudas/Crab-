@@ -21,6 +21,14 @@ export interface BudgetLine {
   readonly remaining: Money;
   readonly usedPct: number;
   readonly status: BudgetState;
+  /**
+   * «Заплановано» (рішення фази 7, п. 6): регулярні витрати періоду, ще не записані й не
+   * пропущені. Алерти рахуються від фактичних витрат; це — прогноз.
+   */
+  readonly committed: Money;
+  /** spent + committed. */
+  readonly projected: Money;
+  readonly projectedStatus: BudgetState;
 }
 
 export interface BudgetOverview {
@@ -54,11 +62,23 @@ export function createBudgetService(repo: FinanceRepository, clock: () => Instan
     async overview(query: PeriodQuery & { householdId: string }): Promise<BudgetOverview> {
       const household = await loadHousehold(repo, query.householdId);
       const period = resolvePeriod(household, query, clock());
-      const [budgets, rows, categories] = await Promise.all([
+      const [budgets, rows, categories, commitments] = await Promise.all([
         repo.listBudgets(household.id),
         repo.budgetStatus({ householdId: household.id, from: period.from, to: period.to }),
         repo.listCategories(household.id),
+        repo.recurringCommitments({ householdId: household.id, from: period.from, to: period.to }),
       ]);
+      const parentOf = new Map(categories.map((c) => [c.id, c.parentId]));
+      const expenses = commitments.filter((c) => c.type === 'expense');
+      const committedFor = (categoryId: string | null): bigint =>
+        expenses
+          .filter(
+            (c) =>
+              categoryId === null ||
+              c.categoryId === categoryId ||
+              (c.categoryId !== null && parentOf.get(c.categoryId) === categoryId),
+          )
+          .reduce((acc, c) => acc + (c.baseAmountMinor ?? 0n), 0n);
       const base = household.settings.baseCurrency;
       const monthStart = period.month ? monthStartOf(period.month.key) : null;
       const budgetById = new Map(budgets.map((b) => [b.id, b]));
@@ -66,6 +86,14 @@ export function createBudgetService(repo: FinanceRepository, clock: () => Instan
       const lines = rows.flatMap((r): BudgetLine[] => {
         const budget = budgetById.get(r.budgetId);
         if (!budget) return [];
+        const committed = committedFor(r.categoryId);
+        const projected = r.spentMinor + committed;
+        const projectedStatus: BudgetState =
+          projected > r.limitMinor
+            ? 'exceeded'
+            : projected * 100n >= r.limitMinor * BigInt(r.warnPct)
+              ? 'warning'
+              : 'ok';
         return [
           {
             budget,
@@ -77,6 +105,9 @@ export function createBudgetService(repo: FinanceRepository, clock: () => Instan
             remaining: money(r.remainingMinor, base),
             usedPct: r.usedPct,
             status: r.status,
+            committed: money(committed, base),
+            projected: money(projected, base),
+            projectedStatus,
           },
         ];
       });
