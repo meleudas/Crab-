@@ -15,6 +15,26 @@ const vendorGroups = [
     test: /node_modules[\\/](?:react-dom|react|scheduler|react-router)[\\/]/,
     priority: 20,
   },
+  {
+    name: 'supabase-auth-vendor',
+    test: /node_modules[\\/]@supabase[\\/]auth-js[\\/]/,
+    priority: 22,
+  },
+  {
+    name: 'supabase-postgrest-vendor',
+    test: /node_modules[\\/]@supabase[\\/]postgrest-js[\\/]/,
+    priority: 22,
+  },
+  {
+    name: 'supabase-realtime-vendor',
+    test: /node_modules[\\/]@supabase[\\/](?:realtime-js|phoenix)[\\/]/,
+    priority: 22,
+  },
+  {
+    name: 'supabase-storage-vendor',
+    test: /node_modules[\\/]@supabase[\\/]storage-js[\\/]/,
+    priority: 22,
+  },
   { name: 'supabase-vendor', test: /node_modules[\\/]@supabase[\\/]/, priority: 20 },
   { name: 'query-vendor', test: /node_modules[\\/]@tanstack[\\/]/, priority: 20 },
   {
@@ -23,10 +43,11 @@ const vendorGroups = [
     priority: 21,
   },
   {
-    name: 'recharts-vendor',
-    test: /node_modules[\\/](?:recharts|react-redux|@reduxjs|reselect|immer)[\\/]/,
-    priority: 20,
+    name: 'redux-vendor',
+    test: /node_modules[\\/](?:react-redux|@reduxjs|reselect|immer)[\\/]/,
+    priority: 21,
   },
+  { name: 'recharts-vendor', test: /node_modules[\\/]recharts[\\/]/, priority: 20 },
   {
     name: 'date-vendor',
     test: /node_modules[\\/](?:react-day-picker|date-fns)[\\/]/,
@@ -60,7 +81,7 @@ export default defineConfig(({ command, mode }) => {
     server: { port: 5173, strictPort: true, host: '127.0.0.1' },
     preview: { port: 5173, strictPort: true, host: '127.0.0.1' },
     build: {
-      // Попередження з 400 КБ; жорстка стеля 450 КБ — scripts/check-bundle-size.mjs.
+      // Попередження з 400 КБ; жорстка стеля 450 КБ — scripts/check-bundle-size.js.
       chunkSizeWarningLimit: 400,
       rolldownOptions: {
         output: {
