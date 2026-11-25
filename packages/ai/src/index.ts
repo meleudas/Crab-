@@ -169,3 +169,20 @@ export {
   wrapUntrusted,
   wrapUntrustedJson,
 } from './security.js';
+export {
+  PARSE_ENTRY_TTL_MS,
+  PARSE_RECEIPT_TTL_MS,
+  type AiParseCacheKey,
+  type AiParseCacheLookup,
+  type AiParseCacheStore,
+  type AiParsePurpose,
+  type CachedParseDeps,
+  contentHashOfText,
+  createMemoryAiParseCache,
+  decodeCachedValue,
+  encodeCachedValue,
+  normalizeEntryText,
+  parseEntryWithAiCached,
+  parseReceiptWithAiCached,
+  rulesVersion,
+} from './parse-cache.js';

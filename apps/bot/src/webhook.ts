@@ -27,7 +27,10 @@ export interface WebhookOptions {
 }
 
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
 
 /**
  * Обробник на Web API (Request → Response): той самий код у Supabase Edge Function (Deno)
@@ -59,7 +62,8 @@ export function createRequestHandler(bot: Bot, options: WebhookOptions) {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, '');
     if (req.method === 'GET' && path.endsWith('/healthz')) {
-      if (url.searchParams.get('deep') !== '1') return new Response('ok');
+      if (url.searchParams.get('deep') !== '1')
+        return new Response('ok', { headers: { 'cache-control': 'no-store' } });
       let facts: OpsHealth | Error;
       try {
         facts = await bot.backend.health();

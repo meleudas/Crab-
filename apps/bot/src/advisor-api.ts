@@ -2,7 +2,7 @@
 // тож усі інструменти порадника читають дані під його RLS (спільні + власні), а ключ OpenRouter
 // лишається на сервері. Збирається в supabase/functions/advisor/bundle.js (`build:edge`).
 import { type AiProvider, askAdvisor } from '@crab/ai';
-import { createFinanceServices } from '@crab/core';
+import { TtlCache, createFinanceServices, withLookupCache } from '@crab/core';
 import { type CrabSupabaseClient, createSupabaseFinanceRepository } from '@crab/supabase';
 import { createClient } from '@supabase/supabase-js';
 import { type Env, MissingEnvError, aiFromEnv } from './ai-env.js';
@@ -26,6 +26,9 @@ export interface AdvisorApiDeps {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Кеш довідників на час життя isolate (категорії, settings, household). */
+const advisorLookups = new TtlCache({ max: 500 });
+
 export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promise<Response> {
   const origin = deps.allowedOrigin ?? '*';
   const root = deps.log ?? createLogger({ fields: { component: 'advisor' } });
@@ -41,7 +44,11 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
       status,
-      headers: { ...cors, 'content-type': 'application/json; charset=utf-8' },
+      headers: {
+        ...cors,
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'private, no-store',
+      },
     });
 
   /** Фаза 10: `?deep=1` — Supabase Auth відповідає, ключ OpenRouter задано. */
@@ -91,7 +98,10 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
     if (req.method === 'GET' && path.endsWith('/healthz'))
       return url.searchParams.get('deep') === '1'
         ? deepHealth()
-        : new Response('ok', { status: 200, headers: cors });
+        : new Response('ok', {
+            status: 200,
+            headers: { ...cors, 'cache-control': 'no-store' },
+          });
     if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
 
     const jwt = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') ?? '')?.[1];
@@ -115,7 +125,12 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
       });
       const user = await client.auth.getUser(jwt);
       if (user.error) return json(401, { error: 'unauthorized' });
-      const services = createFinanceServices(createSupabaseFinanceRepository(client));
+      const services = createFinanceServices(
+        withLookupCache(createSupabaseFinanceRepository(client), {
+          cache: advisorLookups,
+          userId: user.data.user.id,
+        }),
+      );
       const household = (await services.households.list()).find((h) => h.id === householdId);
       if (!household) return json(403, { error: 'forbidden' });
       // Фаза 10 (рішення 64): питання порадника — AI-запит у спільному ліміті частоти household.

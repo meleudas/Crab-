@@ -16,6 +16,10 @@ export const keys = {
   goals: (hid: string) => ['goals', hid] as const,
   recurring: (hid: string) => ['recurring', hid] as const,
   analytics: (hid: string) => ['analytics', hid] as const,
+  telegram: ['telegram'] as const,
+  memberSettings: (hid: string) => ['memberSettings', hid] as const,
+  categoryRules: (hid: string) => ['categoryRules', hid] as const,
+  advisor: (hid: string) => ['advisor', hid] as const,
 };
 
 export function useAccounts(hid: string) {

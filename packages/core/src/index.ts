@@ -8,3 +8,5 @@ export * from './entry/index.js';
 export * from './export/index.js';
 export * from './observability/index.js';
 export * from './terms.js';
+export * from './cache/ttl-cache.js';
+export * from './cache/cached-repository.js';

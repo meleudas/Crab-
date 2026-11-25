@@ -5,8 +5,9 @@ import {
   createMemoryLiveUpdates,
   createMemoryRepository,
 } from '@crab/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
+import { createTestQueryClient } from '../lib/query-client';
 import { MemoryRouter } from 'react-router';
 import { App } from '../App';
 import { ToastProvider } from '../components/Toast';
@@ -54,7 +55,7 @@ export function renderApp(
   live: LiveUpdates = createMemoryLiveUpdates(),
   advisor: AdvisorClient | null = null,
 ) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = createTestQueryClient();
   return render(
     <I18nProvider>
       <StaticAuthProvider

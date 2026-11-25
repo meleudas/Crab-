@@ -154,6 +154,10 @@ describe('фаза 10: hardening бота', () => {
       const res = await handle(new Request(`http://bot${path}`));
       return { status: res.status, body: await res.text() };
     };
+    const shallow = await handle(new Request('http://bot/healthz'));
+    expect(shallow.status).toBe(200);
+    expect(await shallow.text()).toBe('ok');
+    expect(shallow.headers.get('cache-control')).toBe('no-store');
     expect(await get('/healthz')).toEqual({ status: 200, body: 'ok' });
     h.mem.setHealth(healthy);
     let r = await get('/healthz?deep=1');

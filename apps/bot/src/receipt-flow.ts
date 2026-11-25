@@ -1,4 +1,8 @@
-import { type AiProvider, parseReceiptWithAi } from '@crab/ai';
+import {
+  type AiProvider,
+  OPENROUTER_DEFAULT_VISION_MODEL,
+  parseReceiptWithAiCached,
+} from '@crab/ai';
 import { onAiInjection } from './ai-security.js';
 import {
   type Account,
@@ -40,6 +44,7 @@ export interface FlowCtx {
 export interface ReceiptFlowDeps {
   readonly telegram: TelegramApi;
   readonly ai: AiProvider | null;
+  readonly visionModel?: string;
   readonly log: { error(message: string, error: unknown): void };
   /** Чи не вичерпано денний ліміт AI household. */
   aiAllowed(ctx: FlowCtx): Promise<boolean>;
@@ -290,15 +295,22 @@ export function createReceiptFlow(deps: ReceiptFlowDeps) {
       mimeType: 'image/jpeg', // Telegram перекодовує фото в JPEG
       source: 'telegram',
     });
-    const parsed = await parseReceiptWithAi(
-      { data: image, mimeType: 'image/jpeg' },
+    const parsed = await parseReceiptWithAiCached(
+      { data: image, mimeType: 'image/jpeg', hash: receipt.imageHash },
       {
         today: ctx.today,
         baseCurrency: ctx.household.settings.baseCurrency,
         categories: await ctx.categories(),
         rules: await ctx.services.categories.rules(ctx.household.id),
       },
-      { provider: deps.ai, onSecurity: onAiInjection(log) },
+      {
+        provider: deps.ai,
+        onSecurity: onAiInjection(log),
+        store: ctx.session.parseCache,
+        userId: ctx.session.userId,
+        householdId: ctx.household.id,
+        model: deps.visionModel ?? OPENROUTER_DEFAULT_VISION_MODEL,
+      },
     );
     const callIds =
       parsed.calls.length > 0

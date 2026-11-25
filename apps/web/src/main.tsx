@@ -1,6 +1,6 @@
 import { createFinanceServices } from '@crab/core';
 import { createSupabaseFinanceRepository, createSupabaseLiveUpdates } from '@crab/supabase';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
@@ -11,6 +11,7 @@ import { AdvisorProvider, createSupabaseAdvisorClient } from './lib/advisor';
 import { SupabaseAuthProvider } from './lib/auth';
 import { LiveUpdatesProvider } from './lib/live';
 import { ServicesProvider } from './lib/services';
+import { createAppQueryClient } from './lib/query-client';
 import { createBrowserClient } from './lib/supabase';
 import './styles.css';
 import './ui.css';
@@ -19,8 +20,8 @@ const client = createBrowserClient();
 const services = createFinanceServices(createSupabaseFinanceRepository(client));
 const live = createSupabaseLiveUpdates(client);
 const advisor = createSupabaseAdvisorClient(client);
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+const queryClient = createAppQueryClient({
+  persist: typeof localStorage === 'undefined' ? null : localStorage,
 });
 
 const root = document.getElementById('root');
