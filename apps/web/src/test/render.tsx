@@ -62,6 +62,7 @@ export function renderApp(
         value={{
           user: { id: 'user-1', email: 'max@example.test' },
           sendMagicLink: () => Promise.resolve(),
+          signInWithPassword: () => Promise.resolve(),
           signOut: () => Promise.resolve(),
         }}
       >
