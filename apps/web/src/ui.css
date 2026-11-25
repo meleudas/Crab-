@@ -2362,3 +2362,23 @@ button.primary.danger:hover:not(:disabled) {
   color: var(--muted);
   opacity: 1;
 }
+
+.confirm-phrase {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  user-select: all;
+  padding: 0.15em 0.45em;
+  border-radius: 6px;
+  background: var(--bg-muted, var(--surface-2, #f4f4f5));
+  color: var(--fg);
+}
+.confirm-type-lead,
+.confirm-consequences {
+  margin: var(--s-3) 0 var(--s-2);
+}
+.confirm-type-copy {
+  margin: 0 0 var(--s-3);
+}
+.confirm-type-input {
+  width: 100%;
+}

@@ -171,6 +171,8 @@ SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… BACKUP_PASSPHRASE=… \
 
 Після деплою: `supabase functions deploy destructive-confirm`.
 
+Поки відправник і транспорт не задані, продакшен працює в режимі введення точної назви (див. [`SECURITY.md`](SECURITY.md)): критичні видалення не блокуються відсутністю пошти. Прапорець `destructive_email_delivery` у `private.app_config` клієнт змінити не може. Він вмикається автоматично з `/healthz` `destructive-confirm` або `/healthz?deep=1` `telegram-bot`, коли зʼявляються `CONFIRM_EMAIL_FROM` і `RESEND_API_KEY` (або `MAIL_WEBHOOK_URL`). Самого `CONFIRM_EMAIL_LOG=1` для цього недостатньо.
+
 ## Кешування
 
 - **Web.** Дані сторінок тримає TanStack Query. Довідники (категорії, household, учасники) вважаються свіжими 5 хв, списки грошей і аналітика — 30–60 с; зміни підтягує Realtime, тож зайвих refetch після навігації немає. Після reload перший кадр береться з `localStorage` (`crab.query-cache.v1`), далі фонове оновлення, якщо запис уже несвіжий. Підписані посилання на фото чеків у сховище не пишуться.

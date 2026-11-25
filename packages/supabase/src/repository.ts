@@ -112,6 +112,8 @@ function confirmationFromHint(hint: string | undefined, message: string): Confir
       return new ConfirmationError('rate', message);
     case 'confirmation_no_email':
       return new ConfirmationError('no_email', message);
+    case 'confirmation_mismatch':
+      return new ConfirmationError('mismatch', message);
     default:
       return null;
   }
@@ -141,6 +143,8 @@ function parsePreview(raw: unknown): DestructivePreview {
     targetName: o.target_name == null ? null : asString(o.target_name),
     emailMasked: asString(o.email_masked),
     requiresEmail: Boolean(o.requires_email),
+    requiresTypedConfirm: Boolean(o.requires_typed_confirm),
+    confirmPhrase: o.confirm_phrase == null ? null : asString(o.confirm_phrase),
     lastMember: Boolean(o.last_member),
     counts: {
       transactions: Number(counts.transactions ?? 0),
@@ -1191,6 +1195,7 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
             p_action: input.action,
             p_household_id: input.householdId,
             p_targets: [...input.targets],
+            ...(input.confirmText !== undefined ? { p_confirm_text: input.confirmText } : {}),
           }),
         ),
         input.action,

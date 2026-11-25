@@ -2133,7 +2133,12 @@ export type Database = {
       };
       discard_receipt: { Args: { p_receipt_id: string }; Returns: string };
       execute_destructive_action: {
-        Args: { p_action: string; p_household_id: string; p_targets?: string[] };
+        Args: {
+          p_action: string;
+          p_confirm_text?: string;
+          p_household_id: string;
+          p_targets?: string[];
+        };
         Returns: Json;
       };
       execute_destructive_confirmation: {
@@ -2360,6 +2365,7 @@ export type Database = {
         Args: { p_account_id: string; p_household_id: string };
         Returns: undefined;
       };
+      set_destructive_email_delivery: { Args: { p_enabled: boolean }; Returns: undefined };
       set_notification_prefs: {
         Args: {
           p_budget?: boolean;

@@ -18,7 +18,7 @@ import type {
   DestructiveExecuteResult,
   DestructivePreview,
 } from './destructive.js';
-import { isDestructiveAction } from './destructive.js';
+import { destructiveConfirmPhrase, isDestructiveAction } from './destructive.js';
 import { receiptGroups, receiptSumOk } from './receipts.js';
 import { createMemoryAdvisor } from './memory-advisor.js';
 import { createMemoryAnalytics } from './memory-analytics.js';
@@ -79,6 +79,8 @@ export function createMemoryRepository(
   receiptImages: Map<string, Uint8Array>;
   /** Листи з кодом підтвердження (для unit-тестів). */
   confirmMailbox: ConfirmMailboxEntry[];
+  /** Для тестів: імітація private.set_destructive_email_delivery. Типово увімкнено. */
+  setDestructiveEmailDelivery(enabled: boolean): void;
   linkTelegram(token: string, username: string | null): void;
   /** Фаза 7: внутрішній стан планування (цілі, платежі, випадки). */
   planning: ReturnType<typeof createMemoryPlanning>;
@@ -122,6 +124,7 @@ export function createMemoryRepository(
   const history = new Map<string, Transaction[]>(); // стан ДО кожної дії (для undo)
   const members = new Map<string, Member[]>();
   const confirmMailbox: ConfirmMailboxEntry[] = [];
+  let emailDelivery = true;
   const confirmations: {
     id: string;
     action: DestructiveAction;
@@ -1128,6 +1131,10 @@ export function createMemoryRepository(
     executeDestructiveDirect(input) {
       const preview = buildPreview(input.action, input.householdId, [...input.targets]);
       if (preview.requiresEmail) throw new ConfirmationError('required');
+      if (preview.requiresTypedConfirm) {
+        if ((input.confirmText ?? '').trim() !== preview.confirmPhrase)
+          throw new ConfirmationError('mismatch');
+      }
       return Promise.resolve(
         performDestructive(preview.action, preview.householdId, [...preview.targetIds]),
       );
@@ -1164,6 +1171,13 @@ export function createMemoryRepository(
     if (at < 1) return '***';
     return `${email[0]}***${email.slice(at)}`;
   }
+  function confirmFlags(critical: boolean, targetName: string | null) {
+    return {
+      requiresEmail: critical && emailDelivery,
+      requiresTypedConfirm: critical && !emailDelivery,
+      confirmPhrase: critical ? destructiveConfirmPhrase(targetName) : null,
+    };
+  }
   function buildPreview(
     action: DestructiveAction,
     householdId: string,
@@ -1196,7 +1210,7 @@ export function createMemoryRepository(
         ...base,
         targetIds: [householdId],
         targetName: h.name,
-        requiresEmail: true,
+        ...confirmFlags(true, h.name),
         counts: {
           ...emptyCounts,
           members: mem.length,
@@ -1217,7 +1231,7 @@ export function createMemoryRepository(
         ...base,
         targetIds: [acc.id],
         targetName: acc.name,
-        requiresEmail: txN > 0 || trN > 0,
+        ...confirmFlags(txN > 0 || trN > 0, acc.name),
         counts: { ...emptyCounts, transactions: txN, transfers: trN },
       };
     }
@@ -1233,7 +1247,7 @@ export function createMemoryRepository(
         ...base,
         targetIds: list.map((t) => t.id),
         targetName: null,
-        requiresEmail: true,
+        ...confirmFlags(true, null),
         counts: { ...emptyCounts, transactions: list.length },
       };
     }
@@ -1247,7 +1261,7 @@ export function createMemoryRepository(
         ...base,
         targetIds: [uid],
         targetName: mem.displayName,
-        requiresEmail: true,
+        ...confirmFlags(true, mem.displayName),
         lastMember: others.length === 0,
         counts: { ...emptyCounts, members: others.length + 1 },
       };
@@ -1261,7 +1275,7 @@ export function createMemoryRepository(
         ...base,
         targetIds: [g.id],
         targetName: g.name,
-        requiresEmail: g.contributions > 0,
+        ...confirmFlags(g.contributions > 0, g.name),
         counts: { ...emptyCounts, contributions: g.contributions },
       };
     }
@@ -1270,7 +1284,7 @@ export function createMemoryRepository(
       ...base,
       targetIds: [householdId],
       targetName: h.name,
-      requiresEmail: recs.length > 0,
+      ...confirmFlags(recs.length > 0, h.name),
       counts: { ...emptyCounts, receipts: recs.length },
     };
   }
@@ -1371,6 +1385,9 @@ export function createMemoryRepository(
     receipts,
     receiptImages,
     confirmMailbox,
+    setDestructiveEmailDelivery(enabled: boolean) {
+      emailDelivery = enabled;
+    },
     recordAiCost(householdId: string, costUsd: number) {
       aiCosts.push({ householdId, costUsd });
     },

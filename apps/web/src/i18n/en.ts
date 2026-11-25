@@ -437,6 +437,23 @@ export const en: Record<MessageKey, string> = {
   'confirm.householdHint': '“{name}” will be deleted. You can restore it within 30 days.',
   'confirm.target': 'Target: {name}',
   'confirm.sending': 'Sending the email…',
+
+  'confirm.loading': 'Please wait…',
+  'confirm.typeLead':
+    'This cannot be undone. To confirm, type the exact name — capitalization must match.',
+  'confirm.typeCopy': 'Type this name:',
+  'confirm.typeLabel': 'Name to confirm',
+  'confirm.consequences.delete_household':
+    'The budget “{name}” will be deleted along with its accounts, transactions, limits, goals, receipts and member access. It can be restored within 30 days.',
+  'confirm.consequences.archive_account':
+    'The account “{name}” will be archived. Its transactions stay in history, but the account leaves the active list.',
+  'confirm.consequences.delete_transactions_bulk':
+    'The selected transactions will be deleted. This dialog cannot undo that.',
+  'confirm.consequences.remove_member': 'Member “{name}” will lose access to this budget.',
+  'confirm.consequences.delete_goal':
+    'The goal “{name}” will be deleted along with its contributions.',
+  'confirm.consequences.delete_all_receipts':
+    'All receipts and photos in the budget “{name}” will be deleted.',
   'confirm.done': 'Deletion confirmed.',
   'confirm.pageTitle': 'Confirm deletion',
   'confirm.pageMissing':
@@ -450,6 +467,7 @@ export const en: Record<MessageKey, string> = {
   'error.confirm.cooldown': 'Wait a minute before requesting another code.',
   'error.confirm.rate': 'Too many code requests this hour. Try again later.',
   'error.confirm.no_email': 'This account has no email, so the deletion cannot be confirmed.',
+  'error.confirm.mismatch': 'The text you typed does not match the current name.',
   'app.home': '{@product} — home',
   'nav.group.overview': 'Overview',
   'nav.group.money': 'Money',

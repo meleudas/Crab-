@@ -1,5 +1,14 @@
 /** Класифікація деструктивних дій і сервіс підтвердження через пошту. */
 
+/** Якщо в обʼєкта немає назви — користувач має ввести це слово (режим без пошти). */
+export const DESTRUCTIVE_FALLBACK_PHRASE = 'видалити';
+
+/** Фраза для підтвердження: trim(назва) або запасне слово. */
+export function destructiveConfirmPhrase(name: string | null | undefined): string {
+  const trimmed = name?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : DESTRUCTIVE_FALLBACK_PHRASE;
+}
+
 export const DESTRUCTIVE_ACTIONS = [
   'delete_household',
   'archive_account',
@@ -38,6 +47,10 @@ export interface DestructivePreview {
   readonly targetName: string | null;
   readonly emailMasked: string;
   readonly requiresEmail: boolean;
+  /** Критична дія, пошта вимкнена: треба ввести confirmPhrase. */
+  readonly requiresTypedConfirm: boolean;
+  /** Точна фраза для введення (або null, якщо введення не потрібне). */
+  readonly confirmPhrase: string | null;
   readonly lastMember: boolean;
   readonly counts: DestructiveCounts;
 }
@@ -88,6 +101,7 @@ export function createDestructiveService(repo: {
     action: DestructiveAction;
     householdId: string;
     targets: readonly string[];
+    confirmText?: string;
   }): Promise<DestructiveExecuteResult>;
 }) {
   return {
@@ -98,7 +112,7 @@ export function createDestructiveService(repo: {
       Promise.resolve().then(() => repo.requestDestructive(input)),
     execute: (id: string, creds: { code?: string; linkToken?: string }) =>
       Promise.resolve().then(() => repo.executeDestructive(id, creds)),
-    /** Дії, які не потребують листа (порожній рахунок або ціль без внесків). */
+    /** Дії без листа: порожній обʼєкт, або введення confirmPhrase (режим без пошти). */
     executeDirect: (input: Parameters<typeof repo.executeDestructiveDirect>[0]) =>
       Promise.resolve().then(() => repo.executeDestructiveDirect(input)),
   };

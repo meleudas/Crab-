@@ -33,10 +33,12 @@ export function EmailConfirmDialog({
   const [preview, setPreview] = useState<DestructivePreview | null>(null);
   const [challenge, setChallenge] = useState<DestructiveChallenge | null>(null);
   const [code, setCode] = useState('');
+  const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const otpId = useId();
+  const typeId = useId();
   const [now, setNow] = useState(() => Date.now());
   const onConfirmedRef = useRef(onConfirmed);
 
@@ -65,7 +67,7 @@ export function EmailConfirmDialog({
         });
         if (isCancelled()) return;
         setPreview(next);
-        if (!next.requiresEmail) {
+        if (!next.requiresEmail && !next.requiresTypedConfirm) {
           await services.destructive.executeDirect({
             action: request.action,
             householdId: request.householdId,
@@ -75,6 +77,7 @@ export function EmailConfirmDialog({
           onConfirmedRef.current();
           return;
         }
+        if (next.requiresTypedConfirm) return;
         const sent = await services.destructive.request({
           action: request.action,
           householdId: request.householdId,
@@ -98,6 +101,9 @@ export function EmailConfirmDialog({
   const resendLeft = challenge
     ? Math.max(0, Math.ceil((Date.parse(challenge.resendAfter) - now) / 1000))
     : 0;
+  const shown = challenge?.preview ?? preview;
+  const phrase = shown?.confirmPhrase ?? '';
+  const typedOk = shown?.requiresTypedConfirm === true && typed.trim() === phrase;
 
   async function submit(value: string) {
     const full = value.replace(/\s/g, '');
@@ -112,6 +118,25 @@ export function EmailConfirmDialog({
       // Невірний чи заблокований код — очищаємо клітинки й повертаємо фокус на першу.
       setCode('');
       setAttempt((n) => n + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitTyped() {
+    if (!shown?.requiresTypedConfirm || busy || !typedOk) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await services.destructive.executeDirect({
+        action: request.action,
+        householdId: request.householdId,
+        targets: [...shown.targetIds],
+        confirmText: typed.trim(),
+      });
+      onConfirmed();
+    } catch (err) {
+      setError(errorMessage(t, err));
     } finally {
       setBusy(false);
     }
@@ -136,8 +161,6 @@ export function EmailConfirmDialog({
     }
   }
 
-  const shown = challenge?.preview ?? preview;
-
   return (
     <Modal
       open
@@ -148,7 +171,48 @@ export function EmailConfirmDialog({
     >
       <div className="confirm-email">
         {shown && <PreviewDetails preview={shown} sent={Boolean(challenge)} />}
-        {busy && !challenge && !error && <p className="muted">{t('confirm.sending')}</p>}
+        {busy && !shown && !error && <p className="muted">{t('confirm.loading')}</p>}
+        {shown?.requiresTypedConfirm && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitTyped();
+            }}
+          >
+            <p className="confirm-type-lead">{t('confirm.typeLead')}</p>
+            <p className="confirm-type-copy">
+              {t('confirm.typeCopy')} <code className="confirm-phrase">{phrase}</code>
+            </p>
+            <div className="field">
+              <label className="field-label" htmlFor={typeId}>
+                {t('confirm.typeLabel')}
+              </label>
+              <input
+                id={typeId}
+                className="confirm-type-input"
+                value={typed}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  if (error) setError(null);
+                }}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                autoFocus
+                disabled={busy}
+              />
+            </div>
+            <ErrorBanner message={error} />
+            <div className="actions confirm-actions">
+              <button type="button" className="ghost" onClick={onClose} disabled={busy}>
+                {t('common.cancel')}
+              </button>
+              <button type="submit" className="primary danger" disabled={busy || !typedOk}>
+                {t('confirm.submit')}
+              </button>
+            </div>
+          </form>
+        )}
         {challenge && (
           <form
             onSubmit={(e) => {
@@ -204,7 +268,7 @@ export function EmailConfirmDialog({
             <p className="muted small">{t('confirm.orLink')}</p>
           </form>
         )}
-        {!challenge && error && (
+        {!challenge && !shown?.requiresTypedConfirm && error && (
           <>
             <ErrorBanner message={error} />
             <div className="actions">
@@ -228,6 +292,7 @@ function PreviewDetails({ preview, sent }: { preview: DestructivePreview; sent: 
     ['contributions', 'confirm.counts.contributions'],
     ['receipts', 'confirm.counts.receipts'],
   ];
+  const consequenceKey = `confirm.consequences.${preview.action}` as MessageKey;
   return (
     <div className="confirm-preview">
       {preview.action === 'delete_household' && (
@@ -244,9 +309,14 @@ function PreviewDetails({ preview, sent }: { preview: DestructivePreview; sent: 
           ))}
       </ul>
       {preview.lastMember && <p className="warn">{t('confirm.lastMember')}</p>}
-      <p className="muted">
-        {t(sent ? 'confirm.sent' : 'confirm.lead', { email: preview.emailMasked })}
+      <p className="confirm-consequences">
+        {t(consequenceKey, { name: preview.targetName ?? preview.householdName })}
       </p>
+      {preview.requiresTypedConfirm ? null : (
+        <p className="muted">
+          {t(sent ? 'confirm.sent' : 'confirm.lead', { email: preview.emailMasked })}
+        </p>
+      )}
     </div>
   );
 }
