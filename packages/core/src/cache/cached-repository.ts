@@ -74,6 +74,10 @@ export function withLookupCache(
       LOOKUP_TTL.settings,
       (hid) => repo.memberSettings(hid),
     ),
+    setMyDisplayName: async (hid, displayName) => {
+      await repo.setMyDisplayName(hid, displayName);
+      drop(`settings:${uid}:${hid}`);
+    },
     setDefaultAccount: async (hid, accountId) => {
       await repo.setDefaultAccount(hid, accountId);
       drop(`settings:${uid}:${hid}`);

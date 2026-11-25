@@ -160,6 +160,24 @@ describe.skipIf(!enabled)('Supabase FinanceRepository (інтеграція)', (
     );
   });
 
+  it('моє імʼя: кожен змінює лише свій профіль (owner не перейменовує інших)', async () => {
+    const names = async () =>
+      (await owner.households.members(hid)).map((m) => [m.role, m.displayName]).sort();
+    await owner.households.setMyDisplayName(hid, 'Власник');
+    await member.households.setMyDisplayName(hid, 'Учасниця');
+    expect(await names()).toEqual([
+      ['member', 'Учасниця'],
+      ['owner', 'Власник'],
+    ]);
+    await expect(stranger.households.setMyDisplayName(hid, 'Чужий')).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(await names()).toEqual([
+      ['member', 'Учасниця'],
+      ['owner', 'Власник'],
+    ]);
+  });
+
   it('перекази: у межах валюти й між валютами, баланси, undo', async () => {
     const card = await owner.accounts.create({
       householdId: hid,

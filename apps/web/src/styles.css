@@ -466,6 +466,9 @@ fieldset {
 .members {
   padding-left: 18px;
 }
+.my-name {
+  margin: 12px 0;
+}
 .danger {
   margin-top: 20px;
   border-top: 1px solid var(--line);

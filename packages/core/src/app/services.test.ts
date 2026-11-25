@@ -517,4 +517,18 @@ describe('households', () => {
       10,
     );
   });
+  it('моє імʼя в household: валідація і зміна лише свого профілю', async () => {
+    const { svc, hid } = await setup();
+    expect(await reason(() => svc.households.setMyDisplayName(hid, '   '))).toBe(
+      'displayName:required',
+    );
+    expect(await reason(() => svc.households.setMyDisplayName(hid, 'x'.repeat(65)))).toBe(
+      'displayName:too_long',
+    );
+    await svc.households.setMyDisplayName(hid, '  Демо   користувач ');
+    expect((await svc.households.members(hid)).map((m) => m.displayName)).toEqual([
+      'Демо користувач',
+    ]);
+    expect((await svc.households.settings(hid)).displayName).toBe('Демо користувач');
+  });
 });

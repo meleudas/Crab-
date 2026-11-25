@@ -507,6 +507,20 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
         weeklyDigest: row.notify_digest_telegram,
       };
     },
+    async setMyDisplayName(householdId, displayName) {
+      // RLS дозволяє owner-у правити й чужі профілі — тож явно обмежуємося своїм рядком.
+      const { data, error } = await client.auth.getUser();
+      if (error) throw new ForbiddenError('Not signed in');
+      const rows = unwrap(
+        await client
+          .from('profiles')
+          .update({ display_name: displayName })
+          .eq('household_id', householdId)
+          .eq('user_id', data.user.id)
+          .select('id'),
+      );
+      if (rows.length === 0) throw new ForbiddenError('Not a member of this household');
+    },
     async setBudgetNotifications(householdId, enabled) {
       check(
         await client.rpc('set_budget_notifications', {
