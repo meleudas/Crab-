@@ -4,6 +4,8 @@
 // Секрети: RESEND_API_KEY (або SMTP через HTTPS-релей MAIL_WEBHOOK_URL),
 // CONFIRM_EMAIL_FROM, CRAB_WEB_ORIGIN. Без ключа лист не йде (помилка email_not_configured),
 // окрім CONFIRM_EMAIL_LOG=1 у розробці (код пишеться в логи функції, не в відповідь).
+// CONFIRM_EMAIL_LOG сам по собі не вмикає обовʼязковість листа: прапорець у БД
+// синхронізується, лише коли є відправник і транспорт (Resend або webhook).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
 const ACTIONS = new Set([
@@ -27,9 +29,11 @@ export function createHandler(env: (name: string) => string | undefined) {
     if (req.method === 'OPTIONS') return cors(env, new Response(null, { status: 204 }));
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname.endsWith('/healthz')) {
+      await syncDestructiveEmailDelivery(env);
       return new Response('ok', { status: 200 });
     }
     if (req.method !== 'POST') return json(env, { error: 'Method not allowed' }, 405);
+    await syncDestructiveEmailDelivery(env);
 
     const supabaseUrl = env('SUPABASE_URL') ?? '';
     const anon = env('SUPABASE_ANON_KEY') ?? '';
@@ -139,6 +143,38 @@ export function createHandler(env: (name: string) => string | undefined) {
       preview: previewObj,
     });
   };
+}
+
+/** Пошта «налаштована», лише якщо є відправник і транспорт. LOG-only цього не вмикає. */
+export function isDestructiveEmailConfigured(env: (name: string) => string | undefined): boolean {
+  const from = (env('CONFIRM_EMAIL_FROM') ?? env('MAIL_FROM') ?? '').trim();
+  const transport = Boolean(
+    (env('RESEND_API_KEY') ?? '').trim() || (env('MAIL_WEBHOOK_URL') ?? '').trim(),
+  );
+  return Boolean(from && transport);
+}
+
+/** service_role виставляє private.app_config. Помилка синхронізації не валить запит. */
+export async function syncDestructiveEmailDelivery(
+  env: (name: string) => string | undefined,
+): Promise<void> {
+  const url = (env('SUPABASE_URL') ?? '').replace(/\/$/, '');
+  const service = env('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+  if (!url || !service) return;
+  try {
+    await fetch(`${url}/rest/v1/rpc/set_destructive_email_delivery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${service}`,
+        apikey: service,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ p_enabled: isDestructiveEmailConfigured(env) }),
+      signal: AbortSignal.timeout(2000),
+    });
+  } catch {
+    // healthz / видача коду не повинні падати через прапорець
+  }
 }
 
 function hintStatus(hint: string | undefined, code: string | undefined): number {

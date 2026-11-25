@@ -438,6 +438,21 @@ export const uk = {
     '{@Space} «{name}» буде видалено. Його можна відновити протягом 30 днів.',
   'confirm.target': 'Обʼєкт: {name}',
   'confirm.sending': 'Надсилаємо лист…',
+
+  'confirm.loading': 'Зачекайте…',
+  'confirm.typeLead':
+    'Цю дію не можна скасувати. Щоб підтвердити, введіть точну назву — регістр літер має збігатися.',
+  'confirm.typeCopy': 'Введіть цю назву:',
+  'confirm.typeLabel': 'Назва для підтвердження',
+  'confirm.consequences.delete_household':
+    'Бюджет «{name}» буде видалено разом із рахунками, операціями, лімітами, цілями, чеками та доступом учасників. Його можна відновити протягом 30 днів.',
+  'confirm.consequences.archive_account':
+    'Рахунок «{name}» буде перенесено в архів. Операції залишаться в історії, але рахунок зникне зі списку активних.',
+  'confirm.consequences.delete_transactions_bulk':
+    'Обрані операції буде видалено. Це не можна скасувати цим самим вікном.',
+  'confirm.consequences.remove_member': 'Учасник «{name}» втратить доступ до цього бюджету.',
+  'confirm.consequences.delete_goal': 'Ціль «{name}» буде видалено разом із внесками.',
+  'confirm.consequences.delete_all_receipts': 'Усі чеки та фото бюджету «{name}» буде видалено.',
   'confirm.done': 'Видалення підтверджено.',
   'confirm.pageTitle': 'Підтвердження видалення',
   'confirm.pageMissing':
@@ -451,6 +466,7 @@ export const uk = {
   'error.confirm.cooldown': 'Зачекайте хвилину, перш ніж надіслати код ще раз.',
   'error.confirm.rate': 'Забагато запитів коду за годину. Спробуйте пізніше.',
   'error.confirm.no_email': 'У акаунті немає електронної пошти — підтвердити видалення неможливо.',
+  'error.confirm.mismatch': 'Введений текст не збігається з поточною назвою.',
   'app.home': '{@product} — на головну',
   'nav.group.overview': 'Огляд',
   'nav.group.money': 'Гроші',

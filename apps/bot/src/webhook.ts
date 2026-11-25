@@ -24,6 +24,8 @@ export interface WebhookOptions {
   readonly logger?: Logger;
   /** Для `/healthz?deep=1`: чи задано ключ OpenRouter, версія релізу. */
   readonly health?: { aiConfigured?: boolean; release?: string };
+  /** Після глибокого health: синхронізація прапорця доставки листів. */
+  readonly onHealth?: () => Promise<void>;
 }
 
 const json = (status: number, body: unknown) =>
@@ -64,6 +66,13 @@ export function createRequestHandler(bot: Bot, options: WebhookOptions) {
     if (req.method === 'GET' && path.endsWith('/healthz')) {
       if (url.searchParams.get('deep') !== '1')
         return new Response('ok', { headers: { 'cache-control': 'no-store' } });
+      if (options.onHealth) {
+        try {
+          await options.onHealth();
+        } catch {
+          // прапорець доставки листів не повинен валити health
+        }
+      }
       let facts: OpsHealth | Error;
       try {
         facts = await bot.backend.health();

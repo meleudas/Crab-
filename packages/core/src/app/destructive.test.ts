@@ -81,4 +81,78 @@ describe('підтвердження важливих видалень', () => {
       }),
     ).rejects.toMatchObject({ reason: 'required' });
   });
+
+  it('без пошти критична дія вимагає точної назви; регістр має збігатися', async () => {
+    const { repo, svc, hid } = await setup();
+    repo.setDestructiveEmailDelivery(false);
+    const preview = await svc.destructive.preview({
+      action: 'delete_household',
+      householdId: hid,
+      targets: [hid],
+    });
+    expect(preview.requiresEmail).toBe(false);
+    expect(preview.requiresTypedConfirm).toBe(true);
+    expect(preview.confirmPhrase).toBe('Дім');
+    await expect(
+      svc.destructive.executeDirect({
+        action: 'delete_household',
+        householdId: hid,
+        targets: [hid],
+      }),
+    ).rejects.toMatchObject({ reason: 'mismatch' });
+    await expect(
+      svc.destructive.executeDirect({
+        action: 'delete_household',
+        householdId: hid,
+        targets: [hid],
+        confirmText: 'дім',
+      }),
+    ).rejects.toMatchObject({ reason: 'mismatch' });
+    expect((await svc.households.list()).find((h) => h.id === hid)?.deletedAt).toBeNull();
+    await svc.destructive.executeDirect({
+      action: 'delete_household',
+      householdId: hid,
+      targets: [hid],
+      confirmText: 'Дім',
+    });
+    expect((await svc.households.list()).find((h) => h.id === hid)?.deletedAt).not.toBeNull();
+  });
+
+  it('масове видалення без окремої назви вимагає слово «видалити»', async () => {
+    const { repo, svc, hid } = await setup();
+    repo.setDestructiveEmailDelivery(false);
+    const acc = await svc.accounts.create({
+      householdId: hid,
+      name: 'Картка',
+      type: 'card',
+      currency: 'UAH',
+    });
+    const tx = await svc.transactions.create({
+      householdId: hid,
+      accountId: acc.id,
+      type: 'expense',
+      amount: '10',
+    });
+    const preview = await svc.destructive.preview({
+      action: 'delete_transactions_bulk',
+      householdId: hid,
+      targets: [tx.id],
+    });
+    expect(preview.requiresTypedConfirm).toBe(true);
+    expect(preview.confirmPhrase).toBe('видалити');
+    await expect(
+      svc.destructive.executeDirect({
+        action: 'delete_transactions_bulk',
+        householdId: hid,
+        targets: [tx.id],
+        confirmText: 'Видалити',
+      }),
+    ).rejects.toMatchObject({ reason: 'mismatch' });
+    await svc.destructive.executeDirect({
+      action: 'delete_transactions_bulk',
+      householdId: hid,
+      targets: [tx.id],
+      confirmText: 'видалити',
+    });
+  });
 });

@@ -72,4 +72,35 @@ describe('підтвердження видалення через пошту', 
     });
     expect(repo.confirmMailbox).toHaveLength(0);
   });
+
+  it('без пошти видалення бюджету вимагає введення точної назви', async () => {
+    const user = userEvent.setup();
+    const { services, repo } = memoryServices();
+    repo.setDestructiveEmailDelivery(false);
+    await seedHousehold(services, 'Сімʼя');
+    renderApp(services, '/settings');
+
+    await user.click(await screen.findByRole('button', { name: 'Видалити бюджет' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Видалення бюджету' });
+    expect(within(dialog).getByText('Сімʼя', { selector: 'code.confirm-phrase' })).toBeTruthy();
+    expect(within(dialog).getByText(/разом із рахунками/)).toBeTruthy();
+    const submit = within(dialog).getByRole('button', { name: 'Підтвердити видалення' });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    expect(repo.confirmMailbox).toHaveLength(0);
+
+    const field = within(dialog).getByLabelText('Назва для підтвердження');
+    await user.type(field, 'сімʼя');
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    await user.clear(field);
+    await user.type(field, 'Сімʼя');
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    await user.click(submit);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Видалення бюджету' })).toBeNull();
+    });
+    expect(
+      (await services.households.list()).find((h) => h.name === 'Сімʼя')?.deletedAt,
+    ).not.toBeNull();
+    expect(repo.confirmMailbox).toHaveLength(0);
+  });
 });

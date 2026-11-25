@@ -52,7 +52,15 @@ export class UndoConflictError extends DomainError {
 export class ConfirmationError extends DomainError {
   constructor(
     readonly reason:
-      'required' | 'invalid' | 'expired' | 'used' | 'locked' | 'cooldown' | 'rate' | 'no_email',
+      | 'required'
+      | 'invalid'
+      | 'expired'
+      | 'used'
+      | 'locked'
+      | 'cooldown'
+      | 'rate'
+      | 'no_email'
+      | 'mismatch',
     message?: string,
   ) {
     super('CONFIRMATION', message ?? reason);

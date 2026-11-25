@@ -138,6 +138,20 @@ begin
 end;
 $$;
 
+
+create or replace function tests.set_email_delivery(p_enabled boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, private
+as $$
+begin
+  insert into private.app_config (key, value, updated_at)
+    values ('destructive_email_delivery', to_jsonb(p_enabled), now())
+    on conflict (key) do update set value = to_jsonb(p_enabled), updated_at = now();
+end;
+$$;
+
 grant execute on all functions in schema tests to anon, authenticated, service_role;
 
 -- ---------- Спільний сценарій ----------------------------------------------------------
@@ -181,5 +195,6 @@ select tests.remember('hb_cash', (select id::text from public.accounts where hou
 select tests.as_service_role();
 select public.consume_telegram_link_token(tests.val('ha_link_token'), 111111, 'a_member_tg');
 
+select tests.set_email_delivery(true);
 select tests.logout();
 \o

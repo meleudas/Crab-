@@ -230,6 +230,7 @@ export interface FinanceRepository {
     action: DestructiveAction;
     householdId: string;
     targets: readonly string[];
+    confirmText?: string;
   }): Promise<DestructiveExecuteResult>;
 }
 

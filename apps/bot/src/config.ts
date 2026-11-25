@@ -3,6 +3,7 @@ import { createBot } from './bot.js';
 import { createSupabaseBotBackend } from './supabase-backend.js';
 import { createTelegramApi } from './telegram.js';
 import { type Logger, loggerFromEnv } from './observability.js';
+import { syncDestructiveEmailDelivery } from './sync-email-delivery.js';
 import type { WebhookOptions } from './webhook.js';
 
 export { type Env, MissingEnvError, aiFromEnv };
@@ -52,5 +53,6 @@ export function webhookOptionsFromEnv(env: Env, logger?: Logger): WebhookOptions
     ...(notifierSecret ? { notifierSecret } : {}),
     ...(logger ? { logger } : {}),
     health: { aiConfigured: Boolean(env('OPENROUTER_API_KEY')), ...(release ? { release } : {}) },
+    onHealth: () => syncDestructiveEmailDelivery(env),
   };
 }
