@@ -17,6 +17,9 @@ import { fmtDate, fmtMoney, fmtRate } from '../lib/format';
 import { useHousehold } from '../lib/household';
 import { invalidateMoney, keys, useAccounts, useNetWorth } from '../lib/queries';
 import { useServices } from '../lib/services';
+import { Select } from '../components/ui/Select';
+import { EmptyState, Modal, PageHeader } from '../components/ui/primitives';
+import { Wallet } from 'lucide-react';
 
 export function AccountsPage() {
   const { t, locale } = useI18n();
@@ -68,9 +71,9 @@ export function AccountsPage() {
 
   return (
     <div className="page">
+      <PageHeader title={t('accounts.title')} subtitle={t('accounts.subtitle')} />
       <div className="page-head">
-        <h1>{t('accounts.title')}</h1>
-        <div className="stat inline" aria-label={t('accounts.total', { currency: base })}>
+        <div className="stat-card wide" aria-label={t('accounts.total', { currency: base })}>
           <span className="muted">{t('accounts.total', { currency: base })}</span>
           <strong>{fmtMoney(total, locale)}</strong>
           {hasForeign && (
@@ -83,7 +86,7 @@ export function AccountsPage() {
       <div className="grid-2">
         <section className="card">
           {(accounts.data ?? []).length === 0 ? (
-            <p className="empty">{t('accounts.empty')}</p>
+            <EmptyState icon={<Wallet size={28} />} title={t('accounts.empty')} />
           ) : (
             <table className="table">
               <thead>
@@ -159,32 +162,21 @@ export function AccountsPage() {
           </Field>
           <div className="row">
             <Field label={t('accounts.type')}>
-              <select
+              <Select
                 value={type}
-                onChange={(e) => {
-                  setType(e.target.value);
-                }}
-              >
-                {ACCOUNT_TYPES.map((k) => (
-                  <option key={k} value={k}>
-                    {t(`accountType.${k}`)}
-                  </option>
-                ))}
-              </select>
+                onChange={setType}
+                options={ACCOUNT_TYPES.map((k) => ({ value: k, label: t(`accountType.${k}`) }))}
+              />
             </Field>
             <Field label={t('accounts.currency')}>
-              <select
+              <Select
                 value={currency}
-                onChange={(e) => {
-                  setCurrency(e.target.value);
-                }}
-              >
-                {(Object.keys(CURRENCIES) as CurrencyCode[]).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={setCurrency}
+                options={(Object.keys(CURRENCIES) as CurrencyCode[]).map((c) => ({
+                  value: c,
+                  label: c,
+                }))}
+              />
             </Field>
           </div>
           <Field label={t('accounts.opening')} error={fieldError('openingBalance')}>
@@ -222,20 +214,16 @@ export function AccountsPage() {
           }}
         />
       )}
-      {transferFrom && accounts.data && (
-        <div
-          className="modal-backdrop"
-          onClick={() => {
-            setTransferFrom(null);
-          }}
-        >
-          <div
-            className="modal"
-            role="dialog"
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
+      <Modal
+        open={Boolean(transferFrom && accounts.data)}
+        onOpenChange={(o) => {
+          if (!o) setTransferFrom(null);
+        }}
+        title={t('transfers.new')}
+        hideTitle
+      >
+        {transferFrom && accounts.data && (
+          <>
             <TransferForm
               household={household}
               accounts={accounts.data}
@@ -255,9 +243,9 @@ export function AccountsPage() {
                 });
               }}
             />
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

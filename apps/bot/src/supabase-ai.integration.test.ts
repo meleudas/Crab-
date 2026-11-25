@@ -165,7 +165,7 @@ describe.skipIf(!enabled)('бот фази 5 + Supabase (інтеграція)',
       categoryId: cafe.id,
     });
     await bot.notifier.drain(100);
-    expect(tg.last(tgUser)?.text).toContain('⚠️ Бюджет «Кафе й ресторани»: використано 90%');
+    expect(tg.last(tgUser)?.text).toContain('⚠️ Ліміт «Кафе й ресторани»: використано 90%');
     const before = tg.messages.length;
     await svc.transactions.create({
       householdId: hid,

@@ -14,6 +14,9 @@ import { fmtMoney, fmtMonthKey, moneyInputValue } from '../lib/format';
 import { useHousehold } from '../lib/household';
 import { keys, useCategories } from '../lib/queries';
 import { useServices } from '../lib/services';
+import { Select, categoryOptions } from '../components/ui/Select';
+import { EmptyState, PageHeader } from '../components/ui/primitives';
+import { Gauge } from 'lucide-react';
 
 const TOTAL = '__total';
 
@@ -83,20 +86,24 @@ export function BudgetsPage() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <MonthNav
-          month={month}
-          startDay={startDay}
-          onChange={(key) => {
-            setParam('m', key);
-          }}
-        />
-      </div>
+      <PageHeader
+        title={t('nav.budgets')}
+        subtitle={t('budgets.subtitle')}
+        actions={
+          <MonthNav
+            month={month}
+            startDay={startDay}
+            onChange={(key) => {
+              setParam('m', key);
+            }}
+          />
+        }
+      />
       <div className="grid-2">
         <section className="card" aria-label={t('budgets.title')}>
           <h2>{t('budgets.title')}</h2>
           {!hasAny ? (
-            <p className="empty">{t('budgets.empty')}</p>
+            <EmptyState icon={<Gauge size={28} />} title={t('budgets.empty')} />
           ) : (
             <ul className="budgets">
               {data?.total && <BudgetRow line={data.total} {...lineProps} />}
@@ -117,24 +124,12 @@ export function BudgetsPage() {
         >
           <h2>{setTitle}</h2>
           <Field label={t('budgets.category')} error={fieldError('categoryId')}>
-            <select
+            <Select
               value={target}
-              onChange={(e) => {
-                setTarget(e.target.value);
-              }}
-            >
-              <option value={TOTAL}>{t('budgets.total')}</option>
-              {tree.map((root) => (
-                <optgroup key={root.id} label={`${root.icon ?? ''} ${root.name}`.trim()}>
-                  <option value={root.id}>{root.name}</option>
-                  {root.children.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      — {c.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+              onChange={setTarget}
+              searchable
+              options={[{ value: TOTAL, label: t('budgets.total') }, ...categoryOptions(tree)]}
+            />
           </Field>
           <div className="row">
             <Field

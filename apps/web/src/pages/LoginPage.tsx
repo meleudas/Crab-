@@ -28,7 +28,7 @@ export function LoginPage() {
 
   return (
     <div className="centered">
-      <form className="card narrow" onSubmit={(e) => void submit(e)}>
+      <form className="card narrow stack-form login-card" onSubmit={(e) => void submit(e)}>
         <h1 className="brand-lg">
           <span aria-hidden>🦀</span> {t('app.name')}
         </h1>

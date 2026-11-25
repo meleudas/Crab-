@@ -94,7 +94,7 @@ export function createPlanningFlow(deps: PlanningFlowDeps) {
     if (o.goals.length === 0) {
       await send(
         ctx.chatId,
-        'Цілей ще немає. Створіть ціль у Crab → Цілі (назва, сума, дедлайн, рахунок, пріоритет) — тут зʼявиться прогрес і кнопка «Внесок».',
+        'Цілей ще немає. Створіть ціль у Crabs → Цілі (назва, сума, дедлайн, рахунок, пріоритет) — тут зʼявиться прогрес і кнопка «Внесок».',
       );
       return;
     }
@@ -120,7 +120,7 @@ export function createPlanningFlow(deps: PlanningFlowDeps) {
     if (pending.length === 0 && future.length === 0) {
       await send(
         ctx.chatId,
-        'Найближчим тижнем регулярних платежів немає. Додати платіж (оренда, підписки, кредит) можна в Crab → Платежі.',
+        'Найближчим тижнем регулярних платежів немає. Додати платіж (оренда, підписки, кредит) можна в Crabs → Платежі.',
       );
       return;
     }
@@ -266,7 +266,7 @@ export function createPlanningFlow(deps: PlanningFlowDeps) {
   async function skip(_ctx: FlowCtx, q: TgCallbackQuery, occurrenceId: string) {
     await _ctx.services.recurring.skip(occurrenceId);
     const first = (q.message?.text ?? '').split('\n')[0] ?? '';
-    await edit(q, `${first}\n⏭ Пропущено — бюджет більше не резервує цю суму.`);
+    await edit(q, `${first}\n⏭ Пропущено — ліміт більше не резервує цю суму.`);
     return 'Пропущено';
   }
 

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { memoryServices, renderApp, seedHousehold } from './test/render';
+import { choose, memoryServices, renderApp, seedHousehold } from './test/render';
 
 const nb = (s: string | null | undefined) => (s ?? '').replace(/[\u00a0\u202f]/g, ' ');
 
@@ -45,7 +45,7 @@ describe('web: фаза 7', () => {
     await user.type(within(form).getByLabelText('Назва'), 'Подушка безпеки');
     await user.type(within(form).getByLabelText('Сума цілі, UAH'), '90000');
     await user.type(within(form).getByLabelText('Дедлайн (необовʼязково)'), '2027-03-31');
-    await user.selectOptions(within(form).getByLabelText('Пріоритет (1 — найвищий)'), '1');
+    await choose(user, within(form).getByLabelText('Пріоритет (1 — найвищий)'), '1');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
 
     const bar = await within(list).findByRole('progressbar', { name: 'Подушка безпеки' });
@@ -141,7 +141,7 @@ describe('web: фаза 7', () => {
     const form = await screen.findByRole('form', { name: 'Новий платіж' });
     await user.type(within(form).getByLabelText('Назва'), 'Netflix');
     await user.type(within(form).getByLabelText('Сума'), '299');
-    await user.selectOptions(within(form).getByLabelText('Категорія'), subs.id);
+    await choose(user, within(form).getByLabelText('Категорія'), subs.id);
     await user.type(
       within(form).getByLabelText('Продавець (для автозакриття і змін ціни)'),
       'Netflix',
@@ -156,8 +156,8 @@ describe('web: фаза 7', () => {
 
     // розклад на сьогодні → два випадки чекають рішення
     repo.scheduleRecurring();
-    await user.click(screen.getByRole('link', { name: 'Бюджети' }));
-    const budgets = await screen.findByRole('region', { name: 'Бюджети місяця' });
+    await user.click(screen.getByRole('link', { name: 'Ліміти' }));
+    const budgets = await screen.findByRole('region', { name: 'Ліміти місяця' });
     // 219 витрачено + 299 Netflix (24.11) заплановано
     expect(nb((await within(budgets).findByText(/заплановано ще/)).textContent)).toMatch(
       /заплановано ще 299.*з плановими платежами: 518.*у межах/,

@@ -104,12 +104,12 @@ describe.skipIf(!enabled)('Фаза 10: hardening (інтеграція)', () =>
     await bot.notifier.drain();
     const mine = () => tg.messages.filter((m) => m.chatId === tgUser).map((m) => m.text);
     expect(mine().at(-1)).toBe(
-      '💸 AI-витрати household «Фаза 10» сьогодні: $0.60 з $1.00 денного ліміту (50%).\nЛіміт змінює owner у web → Налаштування → AI-розпізнавання.',
+      '💸 AI-витрати бюджету «Фаза 10» сьогодні: $0.60 з $1.00 денного ліміту (50%).\nЛіміт змінює owner у web → Налаштування → AI-розпізнавання.',
     );
     await store.record(hid, [record(0.5)]);
     await bot.notifier.drain();
     expect(mine().at(-1)).toMatch(
-      /^⛔ Денний ліміт AI household «Фаза 10» вичерпано: \$1\.10 з \$1\.00\./,
+      /^⛔ Денний ліміт AI бюджету «Фаза 10» вичерпано: \$1\.10 з \$1\.00\./,
     );
     await bot.notifier.drain();
     expect(mine().filter((t) => /^(💸|⛔)/u.test(t))).toHaveLength(2);

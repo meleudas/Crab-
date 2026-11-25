@@ -1,6 +1,6 @@
-# Експлуатація Crab (фаза 10)
+# Експлуатація Crabs (фаза 10)
 
-Як Crab переживає збої і що налаштувати перед запуском: ліміти частоти, повтори запитів до OpenRouter, логи й Sentry, алерти вартості AI, перевірки здоровʼя й uptime-монітор, нічні бекапи й відновлення. Рішення описані в [`SPEC.md` §13](SPEC.md) (п. 64–72).
+Як Crabs переживає збої і що налаштувати перед запуском: ліміти частоти, повтори запитів до OpenRouter, логи й Sentry, алерти вартості AI, перевірки здоровʼя й uptime-монітор, нічні бекапи й відновлення. Рішення описані в [`SPEC.md` §13](SPEC.md) (п. 64–72).
 
 ## Що потрібно від власника
 
@@ -92,7 +92,7 @@
 1. New monitor → HTTP(s) → URL `https://<ref>.supabase.co/functions/v1/telegram-bot/healthz?deep=1`, інтервал 5 хв, алерт після 2 невдач поспіль.
 2. Другий монітор: `https://<ref>.supabase.co/functions/v1/advisor/healthz?deep=1`, Custom HTTP headers `Authorization: Bearer <anon key>` і `apikey: <anon key>` (anon key публічний).
 3. Alert contacts: email / Telegram-інтеграція монітора.
-4. Необовʼязково: монітор web (`https://<домен web>/`, keyword `Crab`).
+4. Необовʼязково: монітор web (`https://<домен web>/`, keyword `Crabs`).
 
 **Heartbeat бекапу.** Healthchecks.io (або Better Stack Heartbeat): створіть check з періодом 1 день і grace 2 год, URL покладіть у секрет `BACKUP_HEARTBEAT_URL`. Скрипт пінгує `<url>` після успіху і `<url>/fail` після збою, а якщо бекап не запустився взагалі, сервіс сам надішле алерт.
 

@@ -2,12 +2,16 @@ import {
   type DestructiveAction,
   type DestructiveChallenge,
   type DestructivePreview,
-  ConfirmationError,
 } from '@crab/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { errorMessage, useI18n, type MessageKey } from '../i18n';
 import { useServices } from '../lib/services';
-import { ErrorBanner, Field } from './Field';
+import { ErrorBanner } from './Field';
+import { OtpInput } from './ui/OtpInput';
+import { Modal } from './ui/primitives';
+
+/** Довжина коду з листа (6 цифр, див. destructive-confirm). */
+const CODE_LENGTH = 6;
 
 export interface EmailConfirmRequest {
   action: DestructiveAction;
@@ -31,7 +35,9 @@ export function EmailConfirmDialog({
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [now, setNow] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const otpId = useId();
+  const [now, setNow] = useState(() => Date.now());
   const onConfirmedRef = useRef(onConfirmed);
 
   useEffect(() => {
@@ -93,16 +99,19 @@ export function EmailConfirmDialog({
     ? Math.max(0, Math.ceil((Date.parse(challenge.resendAfter) - now) / 1000))
     : 0;
 
-  async function submit() {
-    if (!challenge) return;
+  async function submit(value: string) {
+    const full = value.replace(/\s/g, '');
+    if (!challenge || busy || full.length !== CODE_LENGTH) return;
     setBusy(true);
     setError(null);
     try {
-      await services.destructive.execute(challenge.id, { code: code.trim() });
+      await services.destructive.execute(challenge.id, { code: full });
       onConfirmed();
     } catch (err) {
       setError(errorMessage(t, err));
-      if (err instanceof ConfirmationError && err.reason === 'locked') setCode('');
+      // Невірний чи заблокований код — очищаємо клітинки й повертаємо фокус на першу.
+      setCode('');
+      setAttempt((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -130,56 +139,66 @@ export function EmailConfirmDialog({
   const shown = challenge?.preview ?? preview;
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={() => {
-        if (!busy) onClose();
+    <Modal
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
       }}
+      title={t(titleKey)}
     >
-      <div
-        className="modal confirm-email"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-email-title"
-        onClick={(e) => {
-          e.stopPropagation();
-        }}
-      >
-        <h2 id="confirm-email-title">{t(titleKey)}</h2>
+      <div className="confirm-email">
         {shown && <PreviewDetails preview={shown} sent={Boolean(challenge)} />}
         {busy && !challenge && !error && <p className="muted">{t('confirm.sending')}</p>}
         {challenge && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void submit();
+              void submit(code);
             }}
           >
-            <Field label={t('confirm.code')} error={null}>
-              <input
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
+            <div className="field">
+              <span className="field-label" id={`${otpId}-label`}>
+                {t('confirm.code')}
+              </span>
+              <OtpInput
+                key={attempt}
+                length={CODE_LENGTH}
                 value={code}
-                onChange={(e) => {
-                  setCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                onChange={(v) => {
+                  setCode(v);
+                  if (error) setError(null);
                 }}
-                aria-label={t('confirm.code')}
+                onComplete={(full) => {
+                  void submit(full);
+                }}
+                label={t('confirm.code')}
+                invalid={Boolean(error)}
+                disabled={busy}
                 autoFocus
+                describedBy={error ? `${otpId}-error` : undefined}
               />
-            </Field>
-            <ErrorBanner message={error} />
-            <div className="row confirm-actions">
-              <button type="submit" className="danger-btn" disabled={busy || code.length !== 6}>
-                {t('confirm.submit')}
-              </button>
-              <button type="button" onClick={() => void resend()} disabled={busy || resendLeft > 0}>
-                {resendLeft > 0 ? t('confirm.resendIn', { sec: resendLeft }) : t('confirm.resend')}
-              </button>
-              <button type="button" className="link" onClick={onClose} disabled={busy}>
+            </div>
+            <div id={`${otpId}-error`}>
+              <ErrorBanner message={error} />
+            </div>
+            <button
+              type="button"
+              className="link sm otp-resend"
+              onClick={() => void resend()}
+              disabled={busy || resendLeft > 0}
+            >
+              {resendLeft > 0 ? t('confirm.resendIn', { sec: resendLeft }) : t('confirm.resend')}
+            </button>
+            <div className="actions confirm-actions">
+              <button type="button" className="ghost" onClick={onClose} disabled={busy}>
                 {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                className="primary danger"
+                disabled={busy || code.replace(/\s/g, '').length !== CODE_LENGTH}
+              >
+                {t('confirm.submit')}
               </button>
             </div>
             <p className="muted small">{t('confirm.orLink')}</p>
@@ -188,13 +207,15 @@ export function EmailConfirmDialog({
         {!challenge && error && (
           <>
             <ErrorBanner message={error} />
-            <button type="button" className="link" onClick={onClose}>
-              {t('common.close')}
-            </button>
+            <div className="actions">
+              <button type="button" onClick={onClose}>
+                {t('common.close')}
+              </button>
+            </div>
           </>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
 

@@ -60,11 +60,11 @@ describe('фаза 9: порадник у Telegram', () => {
 
     // дія — лише після «Підтвердити»
     m = await h.say('/ask постав бюджет на таксі 1500');
-    expect(m?.text).toContain('Ліміт бюджету «Таксі» на листопад 2026: 1 500 грн');
+    expect(m?.text).toContain('Ліміт «Таксі» на листопад 2026: 1 500 грн');
     expect(h.buttons(m)).toEqual(['✅ Підтвердити', 'Скасувати']);
     expect(await svc.budgets.list(hid)).toHaveLength(0);
     m = await h.click('✅ Підтвердити');
-    expect(m?.text).toContain('✅ Збережено: Ліміт бюджету «Таксі» на листопад 2026: 1 500 грн');
+    expect(m?.text).toContain('✅ Збережено: Ліміт «Таксі» на листопад 2026: 1 500 грн');
     expect(h.buttons(m)).toEqual([]);
     const line = (await svc.budgets.overview({ householdId: hid })).categories.find(
       (l) => l.category?.name === 'Таксі',
@@ -80,7 +80,7 @@ describe('фаза 9: порадник у Telegram', () => {
     const chats = ai.chats.length;
     h.mem.repo.recordAiCost(hid, 5);
     m = await h.say('Скільки витратили в жовтні?');
-    expect(m?.text).toContain('Денний ліміт AI для household вичерпано');
+    expect(m?.text).toContain('Денний ліміт AI для бюджету вичерпано');
     expect(ai.chats.length).toBe(chats);
 
     // запис витрати текстом без «?» працює як раніше

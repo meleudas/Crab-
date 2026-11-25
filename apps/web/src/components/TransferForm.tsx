@@ -12,6 +12,7 @@ import { moneyInputValue } from '../lib/format';
 import { invertRate, rateUnit } from '@crab/core';
 import { useServices } from '../lib/services';
 import { ErrorBanner, Field } from './Field';
+import { Select } from './ui/Select';
 
 interface Props {
   household: Household;
@@ -117,35 +118,17 @@ export function TransferForm({
     }
   }
 
-  const accountOptions = accounts.map((a) => (
-    <option key={a.id} value={a.id}>
-      {a.name} · {a.currency}
-    </option>
-  ));
+  const accountOptions = accounts.map((a) => ({ value: a.id, label: a.name, hint: a.currency }));
 
   return (
     <form className="tx-form" onSubmit={(e) => void submit(e)} aria-label={title}>
       <h2>{title}</h2>
       <div className="row">
         <Field label={t('transfers.from')} error={fieldError('fromAccountId')}>
-          <select
-            value={fromId}
-            onChange={(e) => {
-              setFromId(e.target.value);
-            }}
-          >
-            {accountOptions}
-          </select>
+          <Select value={fromId} onChange={setFromId} options={accountOptions} />
         </Field>
         <Field label={t('transfers.to')} error={fieldError('toAccountId')}>
-          <select
-            value={toId}
-            onChange={(e) => {
-              setToId(e.target.value);
-            }}
-          >
-            {accountOptions}
-          </select>
+          <Select value={toId} onChange={setToId} options={accountOptions} />
         </Field>
       </div>
       <div className="row">

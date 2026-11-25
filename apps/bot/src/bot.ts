@@ -275,7 +275,7 @@ export function createBot(deps: BotDeps) {
         if (error instanceof NotFoundError) return reply(chatId, T.LINK_INVALID);
         throw error;
       }
-      await send(chatId, `✅ Telegram привʼязано до Crab.\n\n${T.HELP}`);
+      await send(chatId, `✅ Telegram привʼязано до Crabs.\n\n${T.HELP}`);
       return;
     }
 
@@ -418,7 +418,7 @@ export function createBot(deps: BotDeps) {
     };
     if (parsed.kind === 'error')
       return fail(parsed.reason === 'no_amount' ? T.NO_AMOUNT : T.BAD_AMOUNT);
-    if (accounts.length === 0) return fail('Спершу додайте рахунок у web-застосунку Crab.');
+    if (accounts.length === 0) return fail('Спершу додайте рахунок у web-застосунку Crabs.');
     const settings = await ctx.services.households.settings(ctx.household.id);
     const payload: DraftPayload = {
       ...payloadFrom(parsed, accounts, settings.defaultAccountId, occurredAt),
@@ -841,7 +841,7 @@ export function createBot(deps: BotDeps) {
     if (typeof ctx === 'string') {
       await telegram.answerCallbackQuery({
         callback_query_id: q.id,
-        text: 'Спершу привʼяжіть Telegram у Crab.',
+        text: 'Спершу привʼяжіть Telegram у Crabs.',
       });
       return;
     }
@@ -1228,7 +1228,7 @@ export function createBot(deps: BotDeps) {
     }
     const budgetLines = [...(budgets.total ? [budgets.total] : []), ...budgets.categories];
     if (budgetLines.length > 0) {
-      lines.push('', 'Бюджети:');
+      lines.push('', 'Ліміти:');
       for (const l of budgetLines) {
         const icon = l.status === 'exceeded' ? '🚨' : l.status === 'warning' ? '⚠️' : '✅';
         const committed =
@@ -1290,7 +1290,7 @@ export function createBot(deps: BotDeps) {
       ctx.services.households.settings(ctx.household.id),
     ]);
     if (accounts.length === 0)
-      return reply(ctx.chatId, 'Спершу додайте рахунок у web-застосунку Crab.');
+      return reply(ctx.chatId, 'Спершу додайте рахунок у web-застосунку Crabs.');
     const current = accounts.find((a) => a.id === settings.defaultAccountId);
     const kb = rows(
       accounts.map((a) =>
@@ -1333,7 +1333,7 @@ export function createBot(deps: BotDeps) {
     );
     await send(
       ctx.chatId,
-      `🏠 Поточний household: ${ctx.household.name}.${all.length > 1 ? ' Перемкнути на:' : ''}`,
+      `🏠 Поточний бюджет: ${ctx.household.name}.${all.length > 1 ? ' Перемкнути на:' : ''}`,
       { inline_keyboard: kb },
     );
   }
@@ -1342,13 +1342,13 @@ export function createBot(deps: BotDeps) {
     const target = (await ctx.services.households.list()).find(
       (h) => h.id === householdId && h.deletedAt === null,
     );
-    if (!target) return 'Household не знайдено';
+    if (!target) return 'Бюджет не знайдено';
     await ctx.services.households.switchTo(target.id);
     if (q.message) {
       await telegram.editMessageText({
         chat_id: ctx.chatId,
         message_id: q.message.message_id,
-        text: `🏠 Поточний household: ${target.name}. Нові записи підуть сюди (і у web теж).`,
+        text: `🏠 Поточний бюджет: ${target.name}. Нові записи підуть сюди (і у web теж).`,
         reply_markup: { inline_keyboard: [] },
       });
     }

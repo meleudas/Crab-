@@ -30,12 +30,18 @@ import {
 import { DeltaBadge } from '../components/DeltaBadge';
 import { ErrorBanner } from '../components/Field';
 import { MonthNav, useMonthParams } from '../components/MonthNav';
+import { useToast } from '../components/Toast';
+import { FilterButton, FilterLayout } from '../components/ui/FilterPanel';
+import { Select, categoryOptions } from '../components/ui/Select';
+import { PageHeader } from '../components/ui/primitives';
+import { Download } from 'lucide-react';
 import { type Locale, errorMessage, useI18n } from '../i18n';
 import { colorAt, fmtAxis, fmtMajor, toMajor } from '../lib/chart';
 import { fmtDate, fmtMoney, fmtMonthKey } from '../lib/format';
 import { useHousehold } from '../lib/household';
 import { keys, useAccounts, useCategories } from '../lib/queries';
 import { useServices } from '../lib/services';
+import { copyText } from '../lib/media';
 
 const CHART_H = 260;
 
@@ -103,10 +109,19 @@ export function AnalyticsPage() {
 
   const curParam = params.get('cur') ?? '';
   const currency: CurrencyCode | undefined = isCurrencyCode(curParam) ? curParam : undefined;
-  const accountId = params.get('account') ?? '';
-  const categoryId = params.get('category') ?? '';
-  const userId = params.get('member') ?? '';
-  const visibility = params.get('visibility') ?? '';
+  // Ті самі ключі, що й у фільтрах операцій (acc/cat/who/vis); старі — для збережених посилань.
+  const accountId = params.get('acc') ?? params.get('account') ?? '';
+  const categoryId = params.get('cat') ?? params.get('category') ?? '';
+  const userId = params.get('who') ?? params.get('member') ?? '';
+  const visibilityRaw = params.get('vis') ?? params.get('visibility') ?? '';
+  const visibility =
+    visibilityRaw === 'shared' || visibilityRaw === 'personal' ? visibilityRaw : '';
+  const setFilter = (key: 'acc' | 'cat' | 'who' | 'vis', value: string) => {
+    setParam({ acc: 'account', cat: 'category', who: 'member', vis: 'visibility' }[key], '');
+    setParam(key, value);
+  };
+  const activeCount = [accountId, categoryId, userId, visibility].filter(Boolean).length;
+  const toast = useToast();
 
   const filters: Omit<AnalyticsQuery, 'householdId' | 'monthKey' | 'currency'> = {
     ...(accountId ? { accountId } : {}),
@@ -139,37 +154,46 @@ export function AnalyticsPage() {
   const filtered = Object.keys(filters).length > 0;
 
   return (
-    <div className="stack analytics">
-      <div className="page-head">
-        <MonthNav
-          month={month}
-          startDay={startDay}
-          onChange={(key) => {
-            setParam('m', key);
-          }}
-        />
-        <div className="export-buttons">
-          <span className="muted small">{t('analytics.export')}</span>
-          <button
-            type="button"
-            disabled={exportFile.isPending}
-            onClick={() => {
-              exportFile.mutate('csv');
-            }}
-          >
-            CSV
-          </button>
-          <button
-            type="button"
-            disabled={exportFile.isPending}
-            onClick={() => {
-              exportFile.mutate('xlsx');
-            }}
-          >
-            XLSX
-          </button>
-        </div>
-      </div>
+    <div className="page analytics">
+      <PageHeader
+        title={t('nav.analytics')}
+        subtitle={t('analytics.subtitle')}
+        actions={
+          <>
+            <MonthNav
+              month={month}
+              startDay={startDay}
+              onChange={(key) => {
+                setParam('m', key);
+              }}
+            />
+            <div className="export-buttons" role="group" aria-label={t('analytics.export')}>
+              <button
+                type="button"
+                className="sm"
+                disabled={exportFile.isPending}
+                onClick={() => {
+                  exportFile.mutate('csv');
+                }}
+              >
+                <Download size={14} aria-hidden />
+                CSV
+              </button>
+              <button
+                type="button"
+                className="sm"
+                disabled={exportFile.isPending}
+                onClick={() => {
+                  exportFile.mutate('xlsx');
+                }}
+              >
+                <Download size={14} aria-hidden />
+                XLSX
+              </button>
+            </div>
+          </>
+        }
+      />
       {exportFile.data ? (
         <p className="muted small" role="status">
           {t('analytics.exported', {
@@ -187,107 +211,117 @@ export function AnalyticsPage() {
               : null
         }
       />
+      <FilterLayout
+        id="analytics"
+        title={t('filters.title')}
+        activeCount={activeCount}
+        onReset={() => {
+          for (const k of ['acc', 'cat', 'who', 'vis'] as const) setFilter(k, '');
+        }}
+        onCopyLink={() => {
+          void copyText(window.location.href).then((ok) => {
+            if (ok) toast.show(t('filters.linkCopied'));
+            else window.prompt(t('filters.copyLink'), window.location.href);
+          });
+        }}
+        panel={
+          <div className="filter-fields">
+            <div className="field">
+              <span className="field-label">{t('filters.account')}</span>
+              <Select
+                aria-label={t('filters.account')}
+                value={accountId}
+                onChange={(v) => {
+                  setFilter('acc', v);
+                }}
+                placeholder={t('filters.allAccounts')}
+                clearable
+                options={(accounts.data ?? []).map((a) => ({ value: a.id, label: a.name }))}
+              />
+            </div>
+            <div className="field">
+              <span className="field-label">{t('filters.category')}</span>
+              <Select
+                aria-label={t('filters.category')}
+                value={categoryId}
+                onChange={(v) => {
+                  setFilter('cat', v);
+                }}
+                placeholder={t('filters.allCategories')}
+                clearable
+                searchable
+                options={categoryOptions(tree)}
+              />
+            </div>
+            <div className="field">
+              <span className="field-label">{t('analytics.member')}</span>
+              <Select
+                aria-label={t('analytics.member')}
+                value={userId}
+                onChange={(v) => {
+                  setFilter('who', v);
+                }}
+                placeholder={t('filters.allMembers')}
+                clearable
+                options={(members.data ?? []).map((m) => ({
+                  value: m.userId,
+                  label: m.displayName,
+                }))}
+              />
+            </div>
+            <div className="field">
+              <span className="field-label">{t('filters.visibility')}</span>
+              <Select
+                aria-label={t('filters.visibility')}
+                value={visibility}
+                onChange={(v) => {
+                  setFilter('vis', v);
+                }}
+                options={[
+                  { value: '', label: t('common.all') },
+                  { value: 'shared', label: t('filters.shared') },
+                  { value: 'personal', label: t('filters.personal') },
+                ]}
+              />
+            </div>
+          </div>
+        }
+      >
+        <div className="toolbar">
+          <FilterButton id="analytics" count={activeCount} />
+          <div className="toolbar-end">
+            <span className="muted small">{t('analytics.currency')}</span>
+            <Select
+              aria-label={t('analytics.currency')}
+              size="sm"
+              value={currency ?? ''}
+              onChange={(v) => {
+                setParam('cur', v === household.settings.baseCurrency ? '' : v);
+              }}
+              options={(d?.currencies ?? [household.settings.baseCurrency]).map((c) => ({
+                value: c === household.settings.baseCurrency ? '' : c,
+                label: c,
+                hint: c === household.settings.baseCurrency ? t('analytics.base') : undefined,
+              }))}
+            />
+          </div>
+        </div>
 
-      <div className="filters analytics-filters">
-        <select
-          aria-label={t('analytics.currency')}
-          value={currency ?? ''}
-          onChange={(e) => {
-            setParam(
-              'cur',
-              e.target.value === household.settings.baseCurrency ? '' : e.target.value,
-            );
-          }}
-        >
-          {(d?.currencies ?? [household.settings.baseCurrency]).map((c) => (
-            <option key={c} value={c === household.settings.baseCurrency ? '' : c}>
-              {t('analytics.currency')}: {c}
-              {c === household.settings.baseCurrency ? ` (${t('analytics.base')})` : ''}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t('filters.account')}
-          value={accountId}
-          onChange={(e) => {
-            setParam('account', e.target.value);
-          }}
-        >
-          <option value="">
-            {t('filters.account')}: {t('common.all')}
-          </option>
-          {(accounts.data ?? []).map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t('filters.category')}
-          value={categoryId}
-          onChange={(e) => {
-            setParam('category', e.target.value);
-          }}
-        >
-          <option value="">
-            {t('filters.category')}: {t('common.all')}
-          </option>
-          {tree.map((root) => (
-            <optgroup key={root.id} label={root.name}>
-              <option value={root.id}>{root.name}</option>
-              {root.children.map((c) => (
-                <option key={c.id} value={c.id}>
-                  — {c.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        <select
-          aria-label={t('analytics.member')}
-          value={userId}
-          onChange={(e) => {
-            setParam('member', e.target.value);
-          }}
-        >
-          <option value="">
-            {t('analytics.member')}: {t('common.all')}
-          </option>
-          {(members.data ?? []).map((m) => (
-            <option key={m.userId} value={m.userId}>
-              {m.displayName}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t('filters.visibility')}
-          value={visibility}
-          onChange={(e) => {
-            setParam('visibility', e.target.value);
-          }}
-        >
-          <option value="">
-            {t('filters.visibility')}: {t('common.all')}
-          </option>
-          <option value="shared">{t('filters.shared')}</option>
-          <option value="personal">{t('filters.personal')}</option>
-        </select>
-      </div>
+        {d && d.missingRates > 0 ? (
+          <p className="warning-banner" role="alert">
+            {t('analytics.missingRates', { n: d.missingRates, currency: d.currency })}
+          </p>
+        ) : null}
+        {d && d.currency !== d.baseCurrency ? (
+          <p className="muted small">{t('analytics.convertedHint', { currency: d.currency })}</p>
+        ) : null}
 
-      {d && d.missingRates > 0 ? (
-        <p className="warning-banner" role="alert">
-          {t('analytics.missingRates', { n: d.missingRates, currency: d.currency })}
-        </p>
-      ) : null}
-      {d && d.currency !== d.baseCurrency ? (
-        <p className="muted small">{t('analytics.convertedHint', { currency: d.currency })}</p>
-      ) : null}
-
-      {d ? (
-        <DashboardView d={d} filtered={filtered} />
-      ) : (
-        <p className="muted">{t('common.loading')}</p>
-      )}
+        {d ? (
+          <DashboardView d={d} filtered={filtered} />
+        ) : (
+          <p className="muted">{t('common.loading')}</p>
+        )}
+      </FilterLayout>
     </div>
   );
 }

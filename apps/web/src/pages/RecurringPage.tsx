@@ -16,6 +16,9 @@ import { fmtDate, fmtMoney, moneyInputValue } from '../lib/format';
 import { useHousehold } from '../lib/household';
 import { invalidateMoney, keys, useAccounts, useCategories } from '../lib/queries';
 import { useServices } from '../lib/services';
+import { Select, categoryOptions } from '../components/ui/Select';
+import { EmptyState, PageHeader } from '../components/ui/primitives';
+import { CalendarClock } from 'lucide-react';
 
 interface PaymentForm {
   name: string;
@@ -185,6 +188,7 @@ export function RecurringPage() {
 
   return (
     <div className="page">
+      <PageHeader title={t('nav.payments')} subtitle={t('payments.subtitle')} />
       <div className="grid-2">
         <div className="stack">
           {(pending.data?.length ?? 0) > 0 && (
@@ -228,7 +232,7 @@ export function RecurringPage() {
           <section className="card" aria-label={t('payments.title')}>
             <h2>{t('payments.title')}</h2>
             {payments.data?.length === 0 ? (
-              <p className="empty">{t('payments.empty')}</p>
+              <EmptyState icon={<CalendarClock size={28} />} title={t('payments.empty')} />
             ) : (
               <ul className="payments-list">
                 {payments.data?.map((p) => (
@@ -295,7 +299,7 @@ export function RecurringPage() {
           <section className="card" aria-label={t('payments.upcoming')}>
             <h2>{t('payments.upcoming')}</h2>
             {upcoming.data?.length === 0 ? (
-              <p className="empty">{t('payments.upcomingEmpty')}</p>
+              <EmptyState compact title={t('payments.upcomingEmpty')} />
             ) : (
               <ul className="plain-list">
                 {upcoming.data?.map((u) => (
@@ -311,7 +315,7 @@ export function RecurringPage() {
           <section className="card" aria-label={t('payments.priceChanges')}>
             <h2>{t('payments.priceChanges')}</h2>
             {prices.data?.length === 0 ? (
-              <p className="empty">{t('payments.noPriceChanges')}</p>
+              <EmptyState compact title={t('payments.noPriceChanges')} />
             ) : (
               <ul className="payments-list">
                 {prices.data?.map((c) => {
@@ -395,41 +399,30 @@ export function RecurringPage() {
               />
             </Field>
             <Field label={t('payments.account')} error={fieldError('accountId')}>
-              <select
+              <Select
                 value={f.accountId}
-                onChange={(e) => {
-                  set('accountId', e.target.value);
+                onChange={(v) => {
+                  set('accountId', v);
                 }}
-              >
-                {active.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.currency === household.settings.baseCurrency
-                      ? a.name
-                      : `${a.name} (${a.currency})`}
-                  </option>
-                ))}
-              </select>
+                options={active.map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                  hint: a.currency === household.settings.baseCurrency ? undefined : a.currency,
+                }))}
+              />
             </Field>
           </div>
           <Field label={t('payments.category')} error={fieldError('categoryId')}>
-            <select
+            <Select
               value={f.categoryId}
-              onChange={(e) => {
-                set('categoryId', e.target.value);
+              onChange={(v) => {
+                set('categoryId', v);
               }}
-            >
-              <option value="">{t('payments.noCategory')}</option>
-              {tree.map((root) => (
-                <optgroup key={root.id} label={`${root.icon ?? ''} ${root.name}`.trim()}>
-                  <option value={root.id}>{root.name}</option>
-                  {root.children.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      — {c.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+              placeholder={t('payments.noCategory')}
+              clearable
+              searchable
+              options={categoryOptions(tree)}
+            />
           </Field>
           <Field label={t('payments.merchant')} error={fieldError('merchant')}>
             <input
@@ -441,18 +434,13 @@ export function RecurringPage() {
           </Field>
           <div className="row">
             <Field label={t('payments.frequency')} error={fieldError('frequency')}>
-              <select
+              <Select
                 value={f.frequency}
-                onChange={(e) => {
-                  set('frequency', e.target.value as RecurringFrequency);
+                onChange={(v) => {
+                  set('frequency', v as RecurringFrequency);
                 }}
-              >
-                {FREQUENCIES.map((fr) => (
-                  <option key={fr} value={fr}>
-                    {t(`payments.freq.${fr}`)}
-                  </option>
-                ))}
-              </select>
+                options={FREQUENCIES.map((fr) => ({ value: fr, label: t(`payments.freq.${fr}`) }))}
+              />
             </Field>
             <Field label={t('payments.interval')} error={fieldError('intervalCount')}>
               <input

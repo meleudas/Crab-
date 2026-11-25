@@ -226,13 +226,13 @@ describe('алерти бюджетів у Telegram (фаза 5)', () => {
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 1, sent: 1 });
     h.note('— (витрату 850 грн записано у web; cron викликав /notify) —');
     expect(plain(h.tg.last(CHAT)?.text ?? '')).toBe(
-      '⚠️ Бюджет «Кафе й ресторани»: використано 85% (850 грн з 1 000 грн).',
+      '⚠️ Ліміт «Кафе й ресторани»: використано 85% (850 грн з 1 000 грн).',
     );
     await web('10'); // 86% — поріг не перетнуто, щоденних нагадувань немає
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 1, sent: 0 });
     await web('200'); // 106% того ж дня — перетнуто 100%
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 1, sent: 1 });
-    expect(plain(h.tg.last(CHAT)?.text ?? '')).toContain('🚨 Бюджет «Кафе й ресторани» перевищено');
+    expect(plain(h.tg.last(CHAT)?.text ?? '')).toContain('🚨 Ліміт «Кафе й ресторани» перевищено');
     now = '2026-11-25T09:00:00Z';
     await web('10');
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 1, sent: 0 }); // рівень уже був цього місяця
@@ -244,8 +244,8 @@ describe('алерти бюджетів у Telegram (фаза 5)', () => {
     await h.svc.budgets.set({ householdId: h.hid, categoryId: h.cafe.id, amount: '100' });
     await h.say('кава 90');
     const saved = await h.click('✅ Зберегти');
-    expect(plain(saved?.text ?? '')).toContain('⚠️ Бюджет «Кафе й ресторани»: використано 90%');
-    const pushes = h.tg.log.filter((e) => e.kind === 'send' && e.text.includes('Бюджет'));
+    expect(plain(saved?.text ?? '')).toContain('⚠️ Ліміт «Кафе й ресторани»: використано 90%');
+    const pushes = h.tg.log.filter((e) => e.kind === 'send' && e.text.includes('Ліміт «'));
     expect(pushes).toHaveLength(0);
 
     await h.svc.households.setBudgetNotifications(h.hid, false);

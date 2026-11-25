@@ -1,0 +1,10 @@
+{
+  "name": "Crabs — спільний бюджет",
+  "short_name": "Crabs",
+  "description": "Спільний бюджет: рахунки, витрати, ліміти й аналітика, плюс Telegram-бот.",
+  "lang": "uk",
+  "start_url": "/transactions",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#e4572e"
+}

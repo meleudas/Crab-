@@ -74,7 +74,7 @@ export function priceChangeText(c: PriceChange, withPayment: boolean): string {
   lines.push(
     withPayment
       ? 'Оновити суму регулярного платежу?'
-      : 'Порада: додайте її як регулярний платіж у Crab → Платежі — нагадаю в день оплати.',
+      : 'Порада: додайте її як регулярний платіж у Crabs → Платежі — нагадаю в день оплати.',
   );
   return lines.join('\n');
 }
@@ -122,7 +122,7 @@ export function digestText(d: WeeklyDigest, multiHousehold: boolean): string {
     );
   }
   if (d.budgets.length > 0) {
-    lines.push('', 'Бюджети місяця:');
+    lines.push('', 'Ліміти місяця:');
     for (const l of d.budgets) lines.push(budgetLine(l));
   }
   if (d.upcoming.length > 0) {
@@ -175,7 +175,7 @@ export function monthlyDigestText(d: MonthlyDigest, multiHousehold: boolean): st
       `Продавці: ${d.merchants.map((m) => `${m.merchant} — ${T.money(m.total)}`).join(' · ')}`,
     );
   if (d.budgets.length > 0) {
-    lines.push('', 'Бюджети:');
+    lines.push('', 'Ліміти:');
     for (const l of d.budgets) lines.push(budgetLine(l));
   }
   if (d.goals.length > 0) {

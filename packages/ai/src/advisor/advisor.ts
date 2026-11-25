@@ -87,7 +87,7 @@ export interface AdvisorRunResult {
 export const ADVISOR_DEADLINE_MS = 50_000;
 
 export const ADVISOR_CAPPED_TEXT =
-  'Денний ліміт AI для household вичерпано — порадник відпочиває до завтра. Цифри можна переглянути в «Аналітиці» або командами /today, /month.';
+  'Денний ліміт AI для бюджету вичерпано — порадник відпочиває до завтра. Цифри можна переглянути в «Аналітиці» або командами /today, /month.';
 const UNAVAILABLE_TEXT = 'Порадник тимчасово недоступний. Спробуйте трохи пізніше.';
 const NO_DATA_TEXT = 'Не вдалося отримати відповідь від порадника. Ось що є в даних:';
 const MAX_HISTORY_CHARS = 1500;

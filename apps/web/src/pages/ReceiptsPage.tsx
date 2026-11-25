@@ -8,6 +8,8 @@ import { fmtDate, fmtMoney } from '../lib/format';
 import { useHousehold } from '../lib/household';
 import { invalidateMoney, keys, useCategories } from '../lib/queries';
 import { useServices } from '../lib/services';
+import { EmptyState, PageHeader } from '../components/ui/primitives';
+import { ReceiptText } from 'lucide-react';
 
 /** Можливі дублі серед збережених: те саме фото або той самий магазин + сума + дата. */
 function duplicateIds(receipts: readonly Receipt[]): Set<string> {
@@ -73,11 +75,13 @@ export function ReceiptsPage() {
 
   return (
     <div className="page">
-      <h1>{t('receipts.title')}</h1>
+      <PageHeader title={t('receipts.title')} subtitle={t('receipts.subtitle')} />
       <p className="muted">{t('receipts.hint')}</p>
       <ErrorBanner message={discard.error ? errorMessage(t, discard.error) : null} />
       {receipts.isLoading && <p className="muted">{t('common.loading')}</p>}
-      {!receipts.isLoading && list.length === 0 && <p className="muted">{t('receipts.empty')}</p>}
+      {!receipts.isLoading && list.length === 0 && (
+        <EmptyState icon={<ReceiptText size={28} />} title={t('receipts.empty')} />
+      )}
       <ul className="receipts">
         {list.map((r) => {
           const expanded = open === r.id;

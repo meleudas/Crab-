@@ -35,7 +35,7 @@ describe('фаза 9: дії порадника', () => {
       amount: '3 000',
     });
     expect(a).toMatchObject({ kind: 'budget', status: 'pending' });
-    expect(a.summary).toBe('Ліміт бюджету «Кафе» на листопад 2026: 3\u00a0000\u00a0грн');
+    expect(a.summary).toBe('Ліміт «Кафе» на листопад 2026: 3\u00a0000\u00a0грн');
     expect(await svc.budgets.list(hid)).toHaveLength(0);
     expect(await svc.advisor.pending(hid)).toHaveLength(1);
     const done = await svc.advisor.confirm(hid, a.id);

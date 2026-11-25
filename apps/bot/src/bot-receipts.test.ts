@@ -214,10 +214,10 @@ describe('фото чека (фаза 6)', () => {
     await h.svc.budgets.set({ householdId: h.hid, categoryId: h.groceries.id, amount: '90' });
     await h.photo();
     const first = await h.click('✅ Зберегти');
-    expect(plain(first?.text ?? '')).toContain('⚠️ Бюджет «Продукти»: використано 83%');
+    expect(plain(first?.text ?? '')).toContain('⚠️ Ліміт «Продукти»: використано 83%');
     await h.photo('p2');
     const second = await h.click('✅ Зберегти все одно');
-    expect(plain(second?.text ?? '')).toContain('🚨 Бюджет «Продукти» перевищено');
+    expect(plain(second?.text ?? '')).toContain('🚨 Ліміт «Продукти» перевищено');
   });
 });
 
@@ -274,7 +274,7 @@ describe('тихі години алертів (фаза 6)', () => {
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 0, sent: 0 });
     now = '2026-11-25T06:00:00Z'; // 08:00
     expect(await h.bot.notifier.drain()).toEqual({ jobs: 1, sent: 1 });
-    expect(plain(h.tg.last(CHAT)?.text ?? '')).toContain('⚠️ Бюджет «Кафе й ресторани»');
+    expect(plain(h.tg.last(CHAT)?.text ?? '')).toContain('⚠️ Ліміт «Кафе й ресторани»');
   });
 });
 

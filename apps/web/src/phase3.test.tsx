@@ -2,7 +2,7 @@ import { money } from '@crab/core';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { memoryServices, renderApp, seedHousehold } from './test/render';
+import { choose, memoryServices, renderApp, seedHousehold } from './test/render';
 
 const text = (el: Element | null | undefined) => el?.textContent.replace(/\u00A0/g, ' ') ?? '';
 
@@ -61,7 +61,7 @@ describe('web: рахунки в гривні', () => {
     if (!cardRow) throw new Error('no card row');
     await user.click(within(cardRow).getByRole('button', { name: 'Переказ' }));
     const form = await screen.findByRole('form', { name: 'Новий переказ' });
-    expect(within(form).getByLabelText<HTMLSelectElement>('З рахунку').value).toBe(card.id);
+    expect(within(form).getByLabelText('З рахунку').textContent).toContain(card.name);
     await user.type(within(form).getByLabelText('Сума списання, UAH'), '250');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
     expect(await screen.findByText('Переказ додано')).toBeTruthy();
@@ -125,7 +125,7 @@ describe('web: перекази', () => {
     expect(
       await within(form).findByText('Вкажіть або суму зарахування, або курс — не обидва'),
     ).toBeTruthy();
-    await user.selectOptions(within(form).getByLabelText('На рахунок'), card.id);
+    await choose(user, within(form).getByLabelText('На рахунок'), card.id);
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
     expect(await within(form).findByText('Оберіть різні рахунки')).toBeTruthy();
   });
@@ -168,14 +168,16 @@ describe('web: бюджети', () => {
       categoryId: groceries.id,
     });
     renderApp(services, '/budgets');
-    expect(await screen.findByText('Бюджетів ще немає — задайте ліміт праворуч.')).toBeTruthy();
+    expect(
+      await screen.findByText('Лімітів ще немає — задайте перший ліміт у формі.'),
+    ).toBeTruthy();
     const form = screen.getByRole('form', { name: /^Ліміт на листопад 2026/ });
     await user.type(within(form).getByLabelText('Ліміт, UAH'), '5000');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
     const total = await screen.findByRole('progressbar', { name: 'Загальний (усі витрати)' });
     expect(total.getAttribute('aria-valuenow')).toBe('18');
 
-    await user.selectOptions(within(form).getByLabelText('Бюджет'), food.id);
+    await choose(user, within(form).getByLabelText('Ліміт для'), food.id);
     await user.type(within(form).getByLabelText('Ліміт, UAH'), '1000');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
     const bar = await screen.findByRole('progressbar', { name: '🍽 Їжа' });
@@ -283,13 +285,13 @@ describe('web: Telegram у налаштуваннях', () => {
         'Telegram не привʼязано. Привʼяжіть, щоб записувати витрати з телефона.',
       ),
     ).toBeTruthy();
-    const select = within(section).getByLabelText<HTMLSelectElement>(
+    const select = within(section).getByLabelText<HTMLButtonElement>(
       'Рахунок бота за замовчуванням',
     );
     await waitFor(() => {
       expect(select.disabled).toBe(false);
     });
-    await user.selectOptions(select, card.id);
+    await choose(user, select, card.id);
     await waitFor(async () => {
       expect((await services.households.settings(hid)).defaultAccountId).toBe(card.id);
     });

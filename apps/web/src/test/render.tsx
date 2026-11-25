@@ -6,7 +6,7 @@ import {
   createMemoryRepository,
 } from '@crab/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { App } from '../App';
 import { ToastProvider } from '../components/Toast';
@@ -80,4 +80,24 @@ export function renderApp(
       </StaticAuthProvider>
     </I18nProvider>,
   );
+}
+
+/**
+ * Вибір у кастомному Select/MultiSelect: відкрити, клікнути опцію за значенням (data-value)
+ * або назвою. Для MultiSelect список лишається відкритим — `close: true` закриває Esc.
+ */
+export async function choose(
+  user: { click: (el: Element) => Promise<void>; keyboard: (text: string) => Promise<void> },
+  trigger: HTMLElement,
+  option: string | RegExp,
+  { close = false }: { close?: boolean } = {},
+): Promise<void> {
+  if (trigger.getAttribute('aria-expanded') !== 'true') await user.click(trigger);
+  const listbox = await screen.findByRole('listbox');
+  const byValue =
+    typeof option === 'string'
+      ? listbox.querySelector<HTMLElement>(`[data-value="${CSS.escape(option)}"]`)
+      : null;
+  await user.click(byValue ?? within(listbox).getByRole('option', { name: option }));
+  if (close) await user.keyboard('{Escape}');
 }

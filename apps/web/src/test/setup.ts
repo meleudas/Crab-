@@ -21,3 +21,16 @@ if (!('ResizeObserver' in globalThis)) {
   }
   Object.assign(globalThis, { ResizeObserver: ResizeObserverStub });
 }
+
+// Стан панелі фільтрів кешується в модулі — скидаємо між тестами разом із localStorage.
+afterEach(async () => {
+  const { resetPanelCache } = await import('../components/ui/FilterPanel');
+  resetPanelCache();
+});
+
+// cmdk прокручує активний пункт; у jsdom scrollIntoView немає.
+if (typeof Element.prototype.scrollIntoView !== 'function') {
+  Element.prototype.scrollIntoView = function scrollIntoView(): void {
+    /* jsdom: прокрутки немає */
+  };
+}

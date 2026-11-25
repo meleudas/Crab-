@@ -46,7 +46,7 @@ describe('web: фаза 10', () => {
     await user.type(await screen.findByLabelText('Ваше питання'), 'Скільки на кафе?');
     await user.click(screen.getByRole('button', { name: 'Запитати' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Забагато AI-запитів від вашого household за годину. Спробуйте знову приблизно за 20 хв.',
+      'Забагато AI-запитів від вашого бюджету за годину. Спробуйте знову приблизно за 20 хв.',
     );
     unmount();
 

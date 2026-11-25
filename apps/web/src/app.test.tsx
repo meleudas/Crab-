@@ -6,7 +6,7 @@ import { en } from './i18n/en';
 import { translate } from './i18n';
 import { uk } from './i18n/uk';
 import { extractInviteToken } from './pages/OnboardingPage';
-import { memoryServices, renderApp, seedHousehold } from './test/render';
+import { choose, memoryServices, renderApp, seedHousehold } from './test/render';
 
 describe('web: операції', () => {
   it('додає витрату через форму, показує зведення і скасовує дію з тоасту', async () => {
@@ -16,10 +16,10 @@ describe('web: операції', () => {
     renderApp(services);
 
     await screen.findByText('Листопад 2026 р.');
-    await user.click(screen.getByRole('button', { name: '+ Операція' }));
+    await user.click(screen.getByRole('button', { name: 'Нова операція' }));
     const form = await screen.findByRole('form', { name: 'Нова операція' });
     await user.type(within(form).getByLabelText('Сума'), '65,50');
-    await user.selectOptions(within(form).getByLabelText('Категорія'), groceries.id);
+    await choose(user, within(form).getByLabelText('Категорія'), groceries.id);
     await user.type(within(form).getByLabelText('Де / кому'), 'Сільпо');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
 
@@ -47,7 +47,7 @@ describe('web: операції', () => {
     const { services } = memoryServices();
     await seedHousehold(services);
     renderApp(services);
-    await user.click(await screen.findByRole('button', { name: '+ Операція' }));
+    await user.click(await screen.findByRole('button', { name: 'Нова операція' }));
     const form = await screen.findByRole('form', { name: 'Нова операція' });
     await user.type(within(form).getByLabelText('Сума'), '1,250');
     await user.click(within(form).getByRole('button', { name: 'Зберегти' }));
@@ -81,10 +81,11 @@ describe('web: household', () => {
     const user = userEvent.setup();
     const { services } = memoryServices();
     renderApp(services);
-    await user.type(await screen.findByLabelText('Ваше імʼя в домогосподарстві'), 'Макс');
-    await user.type(screen.getByLabelText('Назва домогосподарства'), 'Сімʼя');
+    await user.type(await screen.findByLabelText('Назва бюджету'), 'Сімʼя');
+    await user.type(screen.getByLabelText(/^Ваше імʼя в бюджеті/), 'Макс');
     await user.click(screen.getByRole('button', { name: 'Створити' }));
-    expect(await screen.findByRole('option', { name: 'Сімʼя' })).toBeTruthy();
+    expect(await screen.findByTestId('space-switcher')).toBeTruthy();
+    expect(screen.getByTestId('space-switcher').textContent).toContain('Сімʼя');
     expect(screen.getByRole('link', { name: 'Операції' })).toBeTruthy();
   });
 
@@ -109,7 +110,8 @@ describe('web: household', () => {
     });
     renderApp(services);
     expect(await screen.findByText('Насіння')).toBeTruthy();
-    await user.selectOptions(screen.getByLabelText('Домогосподарство'), a.hid);
+    await user.click(screen.getByTestId('space-switcher'));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Квартира/ }));
     expect(await screen.findByText('Оренда')).toBeTruthy();
     expect(screen.queryByText('Насіння')).toBeNull();
   });
