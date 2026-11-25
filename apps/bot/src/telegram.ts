@@ -28,6 +28,8 @@ export interface TgMessage {
     readonly height?: number;
   }[];
   readonly caption?: string;
+  /** Кнопки повідомлення (приходять у callback_query.message). */
+  readonly reply_markup?: InlineKeyboard;
 }
 
 export interface TgVoice {

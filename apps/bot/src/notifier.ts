@@ -1,3 +1,4 @@
+import type { AiProvider } from '@crab/ai';
 import {
   type BudgetLine,
   type InstantInput,
@@ -19,6 +20,8 @@ export interface NotifierDeps {
   readonly clock?: () => InstantInput;
   /** false — без тихих годин (інтеграційні тести, що йдуть у будь-який час доби). */
   readonly quietHours?: boolean;
+  /** Фаза 9: AI-коментар у дайджестах. */
+  readonly ai?: AiProvider | null;
 }
 
 /** Текст алерту бюджету (і в картці бота, і в push). */
@@ -212,10 +215,17 @@ export function createBudgetNotifier(deps: NotifierDeps) {
       backend: deps.backend,
       telegram: deps.telegram,
       at: () => at,
+      ai: deps.ai ?? null,
+      log,
     });
     let count = 0;
     let sent = 0;
-    for (const kind of ['recurring_due', 'price_check', 'weekly_digest'] as const) {
+    for (const kind of [
+      'recurring_due',
+      'price_check',
+      'weekly_digest',
+      'monthly_digest',
+    ] as const) {
       const jobs = await deps.backend.claimJobs(kind, limit);
       count += jobs.length;
       for (const job of jobs) {

@@ -27,7 +27,7 @@ jobs:
       - run: pnpm test
 
   edge:
-    # Бот як Supabase Edge Function: збірка бандла (esbuild) і smoke-тест у Deno.
+    # Бот і веб-порадник як Supabase Edge Functions: збірка бандлів (esbuild) і smoke-тести у Deno.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -44,6 +44,9 @@ jobs:
       - run: pnpm --filter @crab/bot build:edge
       - name: Deno smoke test (webhook, /notify, /healthz)
         working-directory: supabase/functions/telegram-bot
+        run: deno test --allow-env --allow-read smoke.test.ts
+      - name: Deno smoke test порадника (CORS, 401/400, /healthz)
+        working-directory: supabase/functions/advisor
         run: deno test --allow-env --allow-read smoke.test.ts
 
   db:

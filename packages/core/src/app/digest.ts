@@ -1,7 +1,8 @@
 import { type Money, money } from '../money/money.js';
 import { type InstantInput, now } from '../time/instant.js';
 import { type LocalDate, addDays, localDateOf, toPlainDate } from '../time/local-date.js';
-import { householdMonthOf } from '../time/period.js';
+import { type HouseholdMonth, householdMonthOf, previousHouseholdMonth } from '../time/period.js';
+import { type MerchantTotal, createAnalyticsService } from './analytics.js';
 import type { BudgetLine } from './budgets.js';
 import { createBudgetService } from './budgets.js';
 import { type GoalView, createGoalService } from './goals.js';
@@ -10,7 +11,7 @@ import type { FinanceRepository } from './ports.js';
 import type { PriceChange } from './price-changes.js';
 import { type UpcomingPayment, createRecurringService } from './recurring.js';
 import { loadHousehold } from './shared.js';
-import { type CategoryTotal, summarizePeriod } from './summary.js';
+import { type CategoryTotal, type PeriodComparison, summarizePeriod } from './summary.js';
 
 /** «Інсайт» дайджесту — лише цифри (рішення фази 7, п. 5): без AI і без порад. */
 export interface DigestInsight {
@@ -44,6 +45,24 @@ export interface WeeklyDigest {
   /** Зміни цін підписок цього тижня. */
   readonly priceChanges: readonly PriceChange[];
   readonly insight: DigestInsight | null;
+}
+
+/** Місячний підсумок (фаза 9, п. 5): щойно завершений бюджетний місяць — цифри з БД. */
+export interface MonthlyDigest {
+  readonly household: Household;
+  readonly month: HouseholdMonth;
+  readonly income: Money;
+  readonly expense: Money;
+  readonly net: Money;
+  /** До попереднього місяця і до того самого місяця торік. */
+  readonly vsPrevious: PeriodComparison;
+  readonly vsYearAgo: PeriodComparison;
+  readonly topCategories: readonly CategoryTotal[];
+  readonly merchants: readonly MerchantTotal[];
+  /** Бюджети завершеного місяця (фактичні витрати). */
+  readonly budgets: readonly BudgetLine[];
+  readonly goals: readonly GoalView[];
+  readonly netWorth: Money | null;
 }
 
 /** Понеділок тижня дати. */
@@ -100,13 +119,43 @@ export function digestInsight(
   return best;
 }
 
-/** Щотижневий дайджест (неділя ввечері): витрати тижня, бюджети, цілі, платежі, зміни цін. */
+/** Дайджести: щотижневий (неділя ввечері) і місячний підсумок (фаза 9). Лише цифри з БД. */
 export function createDigestService(repo: FinanceRepository, clock: () => InstantInput = now) {
   const budgets = createBudgetService(repo, clock);
   const goals = createGoalService(repo, clock);
   const recurring = createRecurringService(repo, clock);
 
+  const analytics = createAnalyticsService(repo, clock);
+
   return {
+    /** Підсумок бюджетного місяця `monthKey` (за замовчуванням — попереднього, щойно завершеного). */
+    async monthly(query: { householdId: string; monthKey?: string }): Promise<MonthlyDigest> {
+      const household = await loadHousehold(repo, query.householdId);
+      const startDay = household.settings.monthStartDay;
+      const today = localDateOf(clock(), household.settings.timeZone);
+      const monthKey =
+        query.monthKey ?? previousHouseholdMonth(householdMonthOf(today, startDay), startDay).key;
+      const [d, overview, goalsOverview] = await Promise.all([
+        analytics.dashboard({ householdId: household.id, monthKey }),
+        budgets.overview({ householdId: household.id, monthKey }),
+        goals.overview(household.id),
+      ]);
+      return {
+        household,
+        month: d.month,
+        income: d.summary.income,
+        expense: d.summary.expense,
+        net: d.summary.net,
+        vsPrevious: d.vsPrevious,
+        vsYearAgo: d.vsYearAgo,
+        topCategories: d.summary.expenseByCategory.slice(0, 3),
+        merchants: d.merchants.slice(0, 3),
+        budgets: [...(overview.total ? [overview.total] : []), ...overview.categories],
+        goals: goalsOverview.goals,
+        netWorth: d.netWorth.at(-1)?.total ?? null,
+      };
+    },
+
     async weekly(query: { householdId: string; weekStart?: LocalDate }): Promise<WeeklyDigest> {
       const household = await loadHousehold(repo, query.householdId);
       const base = household.settings.baseCurrency;

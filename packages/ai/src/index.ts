@@ -7,12 +7,18 @@ export {
   AiProviderError,
   type AiPurpose,
   type AiUsage,
+  type ChatCompletion,
+  type ChatMessage,
+  type ChatRequest,
+  type ChatTool,
+  type ChatToolCall,
   type JsonCompletion,
   type JsonCompletionRequest,
   type Transcription,
   type TranscriptionRequest,
 } from './provider.js';
 export {
+  OPENAI_DEFAULT_ADVISOR_MODEL,
   OPENAI_DEFAULT_PARSE_MODEL,
   OPENAI_DEFAULT_RECEIPT_MODEL,
   toBase64,
@@ -20,7 +26,7 @@ export {
   type OpenAiConfig,
   createOpenAiProvider,
 } from './openai.js';
-export { createFakeAiProvider } from './fake.js';
+export { type FakeChatReply, createFakeAiProvider } from './fake.js';
 export { openAiCostUsd } from './pricing.js';
 export {
   ENTRY_PROMPT_VERSION,
@@ -48,6 +54,11 @@ export {
   SYNTHETIC_RECEIPTS,
   type EvalPhrase,
   type EvalReport,
+  ADVISOR_EVAL,
+  evaluateAdvisor,
+  type AdvisorEvalCase,
+  type AdvisorEvalQuestion,
+  type AdvisorEvalReport,
   type ReceiptEvalCase,
   type ReceiptEvalReport,
 } from './eval/index.js';
@@ -69,3 +80,39 @@ export {
   parseReceiptWithAi,
   validateReceipt,
 } from './receipt-parser.js';
+export {
+  ADVISOR_CAPPED_TEXT,
+  type AdvisorRunInput,
+  type AdvisorRunResult,
+  type AdvisorStatus,
+  runAdvisor,
+  withScopes,
+} from './advisor/advisor.js';
+export {
+  ADVISOR_TOOLS,
+  ADVISOR_TOOL_NAMES,
+  type ToolResult,
+  runTool,
+  scopeText,
+} from './advisor/tools.js';
+export { checkGrounding, extractNumbers, type GroundingResult } from './advisor/grounding.js';
+export {
+  ADVISOR_PROMPT_VERSION,
+  ADVISOR_SYSTEM_PROMPT,
+  DIGEST_COMMENT_PROMPT_VERSION,
+  DIGEST_COMMENT_SYSTEM_PROMPT,
+} from './advisor/prompt.js';
+export {
+  type DigestCommentInput,
+  type DigestCommentResult,
+  digestComment,
+} from './advisor/digest-comment.js';
+export { scriptedAdvisorReply } from './advisor/scripted.js';
+export { ADVISOR_DEMO_NOW, type AdvisorDemo, createAdvisorDemo } from './advisor/demo.js';
+export {
+  ADVISOR_DISABLED_TEXT,
+  MAX_QUESTION_LENGTH,
+  type AdvisorSessionDeps,
+  type AdvisorTurn,
+  askAdvisor,
+} from './advisor/session.js';

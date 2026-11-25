@@ -69,6 +69,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@crab/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@crab/core':
         specifier: workspace:*
         version: link:../../packages/core

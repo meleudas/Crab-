@@ -52,6 +52,7 @@ export function Layout() {
         <HouseholdSwitcher />
         <nav className="tabs">
           <NavLink to="/analytics">{t('nav.analytics')}</NavLink>
+          <NavLink to="/advisor">{t('nav.advisor')}</NavLink>
           <NavLink to="/transactions">{t('nav.transactions')}</NavLink>
           <NavLink to="/transfers">{t('nav.transfers')}</NavLink>
           <NavLink to="/accounts">{t('nav.accounts')}</NavLink>

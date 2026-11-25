@@ -3,7 +3,14 @@
  * Реалізації: OpenAI (`openai.ts`) і тестовий двійник (`fake.ts`).
  */
 
-export type AiPurpose = 'parse_entry' | 'transcribe' | 'parse_receipt';
+export type AiPurpose =
+  | 'parse_entry'
+  | 'transcribe'
+  | 'parse_receipt'
+  /** Фаза 9: AI-порадник (function calling). */
+  | 'advisor'
+  /** Фаза 9: короткий AI-коментар над цифрами дайджесту. */
+  | 'digest_comment';
 
 export interface AiUsage {
   readonly inputTokens: number;
@@ -51,11 +58,56 @@ export interface Transcription {
   readonly model: string;
 }
 
+/** Виклик інструмента, який запросила модель (OpenAI tool_calls). */
+export interface ChatToolCall {
+  readonly id: string;
+  readonly name: string;
+  /** JSON-рядок аргументів (ще не провалідований). */
+  readonly arguments: string;
+}
+
+export type ChatMessage =
+  | { readonly role: 'system' | 'user'; readonly content: string }
+  | {
+      readonly role: 'assistant';
+      readonly content: string | null;
+      readonly toolCalls?: readonly ChatToolCall[];
+    }
+  | { readonly role: 'tool'; readonly toolCallId: string; readonly content: string };
+
+export interface ChatTool {
+  readonly name: string;
+  readonly description: string;
+  /** JSON Schema параметрів. */
+  readonly parameters: Readonly<Record<string, unknown>>;
+}
+
+export interface ChatRequest {
+  readonly purpose: AiPurpose;
+  readonly messages: readonly ChatMessage[];
+  readonly tools?: readonly ChatTool[];
+  /** Обмеження довжини відповіді (токени). */
+  readonly maxTokens?: number;
+}
+
+export interface ChatCompletion {
+  /** Текст відповіді (null, якщо модель лише викликає інструменти). */
+  readonly content: string | null;
+  readonly toolCalls: readonly ChatToolCall[];
+  readonly model: string;
+  readonly usage: AiUsage;
+}
+
 export interface AiProvider {
   /** Назва для журналу llm_calls: 'openai', 'fake', … */
   readonly name: string;
   completeJson(request: JsonCompletionRequest): Promise<JsonCompletion>;
   transcribe(request: TranscriptionRequest): Promise<Transcription>;
+  /**
+   * Фаза 9: діалог з інструментами (порадник, коментар дайджесту). Окрема, сильніша модель
+   * (`OPENAI_ADVISOR_MODEL`). Модель не має доступу до БД — лише до описаних інструментів.
+   */
+  chat(request: ChatRequest): Promise<ChatCompletion>;
   /** Оцінка вартості виклику в USD (для llm_calls і ліміту витрат). */
   estimateCostUsd(
     model: string,

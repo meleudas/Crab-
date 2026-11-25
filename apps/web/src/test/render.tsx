@@ -11,6 +11,7 @@ import { MemoryRouter } from 'react-router';
 import { App } from '../App';
 import { ToastProvider } from '../components/Toast';
 import { I18nProvider } from '../i18n';
+import { type AdvisorClient, AdvisorProvider } from '../lib/advisor';
 import { StaticAuthProvider } from '../lib/auth';
 import { LiveUpdatesProvider } from '../lib/live';
 import { ServicesProvider } from '../lib/services';
@@ -43,10 +44,15 @@ export async function seedHousehold(services: FinanceServices, name = 'Дім') 
   return { hid, card, food, groceries };
 }
 
+const unavailableAdvisor: AdvisorClient = {
+  ask: () => Promise.reject(new Error('advisor not configured in this test')),
+};
+
 export function renderApp(
   services: FinanceServices,
   path = '/transactions',
   live: LiveUpdates = createMemoryLiveUpdates(),
+  advisor: AdvisorClient | null = null,
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -59,15 +65,17 @@ export function renderApp(
         }}
       >
         <ServicesProvider services={services}>
-          <QueryClientProvider client={queryClient}>
-            <LiveUpdatesProvider live={live}>
-              <MemoryRouter initialEntries={[path]}>
-                <ToastProvider>
-                  <App />
-                </ToastProvider>
-              </MemoryRouter>
-            </LiveUpdatesProvider>
-          </QueryClientProvider>
+          <AdvisorProvider client={advisor ?? unavailableAdvisor}>
+            <QueryClientProvider client={queryClient}>
+              <LiveUpdatesProvider live={live}>
+                <MemoryRouter initialEntries={[path]}>
+                  <ToastProvider>
+                    <App />
+                  </ToastProvider>
+                </MemoryRouter>
+              </LiveUpdatesProvider>
+            </QueryClientProvider>
+          </AdvisorProvider>
         </ServicesProvider>
       </StaticAuthProvider>
     </I18nProvider>,

@@ -64,6 +64,110 @@ export type Database = {
           },
         ];
       };
+      advisor_actions: {
+        Row: {
+          created_at: string;
+          household_id: string;
+          id: string;
+          kind: string;
+          payload: NonNullable<Json>;
+          resolved_at: string | null;
+          result_id: string | null;
+          status: string;
+          summary: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          household_id: string;
+          id?: string;
+          kind: string;
+          payload: NonNullable<Json>;
+          resolved_at?: string | null;
+          result_id?: string | null;
+          status?: string;
+          summary: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          household_id?: string;
+          id?: string;
+          kind?: string;
+          payload?: NonNullable<Json>;
+          resolved_at?: string | null;
+          result_id?: string | null;
+          status?: string;
+          summary?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'advisor_actions_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'advisor_actions_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
+      advisor_messages: {
+        Row: {
+          channel: string;
+          content: string;
+          created_at: string;
+          household_id: string;
+          id: string;
+          role: string;
+          scope: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          channel: string;
+          content: string;
+          created_at?: string;
+          household_id: string;
+          id?: string;
+          role: string;
+          scope?: string | null;
+          user_id?: string;
+        };
+        Update: {
+          channel?: string;
+          content?: string;
+          created_at?: string;
+          household_id?: string;
+          id?: string;
+          role?: string;
+          scope?: string | null;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'advisor_messages_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'advisor_messages_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
       audit_log: {
         Row: {
           action: string;
@@ -1661,6 +1765,7 @@ export type Database = {
         Args: { p_now?: string };
         Returns: {
           digests: number;
+          monthly_digests: number;
           occurrences: number;
         }[];
       };

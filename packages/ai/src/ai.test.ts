@@ -378,6 +378,46 @@ describe('OpenAI provider (fake fetch, без ключа)', () => {
     ).rejects.toMatchObject({ kind });
   });
 
+  it('chat: окрема модель порадника, інструменти й tool_calls', async () => {
+    const f = fakeFetch(200, {
+      model: 'gpt-4.1-2025-04-14',
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [
+              { id: 'c1', type: 'function', function: { name: 'get_spending', arguments: '{}' } },
+            ],
+          },
+        },
+      ],
+      usage: { prompt_tokens: 1000, completion_tokens: 20 },
+    });
+    const p = createOpenAiProvider({ apiKey: 'k', fetch: f.fn, advisorModel: 'gpt-4.1' });
+    const res = await p.chat({
+      purpose: 'advisor',
+      messages: [
+        { role: 'system', content: 's' },
+        { role: 'assistant', content: null, toolCalls: [{ id: 'x', name: 't', arguments: '{}' }] },
+        { role: 'tool', toolCallId: 'x', content: '{}' },
+      ],
+      tools: [{ name: 'get_spending', description: 'd', parameters: { type: 'object' } }],
+    });
+    expect(res.toolCalls).toEqual([{ id: 'c1', name: 'get_spending', arguments: '{}' }]);
+    const body = JSON.parse(f.calls[0]?.init.body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({ model: 'gpt-4.1', tool_choice: 'auto' });
+    expect(body.messages).toEqual([
+      { role: 'system', content: 's' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'x', type: 'function', function: { name: 't', arguments: '{}' } }],
+      },
+      { role: 'tool', tool_call_id: 'x', content: '{}' },
+    ]);
+    expect(p.estimateCostUsd(res.model, res.usage)).toBeCloseTo(0.00216, 6);
+  });
+
   it('uploads voice as multipart with language uk', async () => {
     const f = fakeFetch(200, { text: ' кава шістдесят п’ять ' });
     const p = createOpenAiProvider({ apiKey: 'k', fetch: f.fn });

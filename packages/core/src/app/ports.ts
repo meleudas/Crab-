@@ -1,3 +1,10 @@
+import type {
+  AdvisorAction,
+  AdvisorActionStatus,
+  AdvisorMessage,
+  NewAdvisorAction,
+  NewAdvisorMessage,
+} from './advisor.js';
 import type { CurrencyCode } from '../money/currency.js';
 import type { LocalDate } from '../time/local-date.js';
 import type {
@@ -123,6 +130,25 @@ export interface FinanceRepository {
   /** Скасувати чек (збережений — разом із транзакціями). Повертає шлях фото. */
   discardReceipt(id: string): Promise<string | null>;
   transactionsOfReceipt(receiptId: string): Promise<Transaction[]>;
+
+  // Порадник (фаза 9): лише власні повідомлення й дії користувача (RLS)
+  listAdvisorMessages(householdId: string, limit: number): Promise<AdvisorMessage[]>;
+  addAdvisorMessage(input: NewAdvisorMessage): Promise<AdvisorMessage>;
+  clearAdvisorMessages(householdId: string): Promise<void>;
+  createAdvisorAction(input: NewAdvisorAction): Promise<AdvisorAction>;
+  getAdvisorAction(householdId: string, actionId: string): Promise<AdvisorAction | null>;
+  listAdvisorActions(householdId: string, status?: AdvisorActionStatus): Promise<AdvisorAction[]>;
+  /**
+   * Атомарний перехід статусу дії: лише якщо зараз `from` (інакше null) — захист від подвійного
+   * підтвердження (дві кнопки, два пристрої).
+   */
+  transitionAdvisorAction(
+    householdId: string,
+    actionId: string,
+    from: AdvisorActionStatus,
+    to: AdvisorActionStatus,
+    resultId: string | null,
+  ): Promise<AdvisorAction | null>;
 
   // AI (фаза 6): денний ліміт витрат household
   aiUsageToday(householdId: string): Promise<AiUsageToday>;

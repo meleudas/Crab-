@@ -10,3 +10,10 @@ export {
   type ReceiptEvalReport,
   type ReceiptExpectation,
 } from './receipts.js';
+export {
+  ADVISOR_EVAL,
+  evaluateAdvisor,
+  type AdvisorEvalCase,
+  type AdvisorEvalQuestion,
+  type AdvisorEvalReport,
+} from './advisor.js';

@@ -1,15 +1,9 @@
-import { type AiProvider, createOpenAiProvider } from '@crab/ai';
+import { type Env, MissingEnvError, aiFromEnv } from './ai-env.js';
 import { createBot } from './bot.js';
 import { createSupabaseBotBackend } from './supabase-backend.js';
 import { createTelegramApi } from './telegram.js';
 
-export type Env = (name: string) => string | undefined;
-
-export class MissingEnvError extends Error {
-  constructor(readonly variable: string) {
-    super(`Не задано змінну середовища ${variable} (див. .env.example і docs/BOT.md)`);
-  }
-}
+export { type Env, MissingEnvError, aiFromEnv };
 
 function required(env: Env, ...names: string[]): string {
   for (const n of names) {
@@ -20,19 +14,6 @@ function required(env: Env, ...names: string[]): string {
 }
 
 /** AI-провайдер з env: OPENAI_API_KEY → OpenAI; без ключа — null (лише правила, без голосових і чеків). */
-export function aiFromEnv(env: Env): AiProvider | null {
-  const apiKey = env('OPENAI_API_KEY');
-  if (!apiKey) return null;
-  const parseModel = env('OPENAI_PARSE_MODEL');
-  const transcribeModel = env('OPENAI_TRANSCRIBE_MODEL');
-  const receiptModel = env('OPENAI_RECEIPT_MODEL');
-  return createOpenAiProvider({
-    apiKey,
-    ...(parseModel ? { parseModel } : {}),
-    ...(transcribeModel ? { transcribeModel } : {}),
-    ...(receiptModel ? { receiptModel } : {}),
-  });
-}
 
 /**
  * Збирає бота з env (Node і Edge Function однаково). У Supabase Edge Functions

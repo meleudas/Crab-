@@ -256,3 +256,23 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 ### Realtime
 
 Публікація `supabase_realtime` (створюється, якщо її немає) містить: `transactions, transfers, accounts, categories, budgets, budget_limits, goals, goal_contributions, recurring_payments, recurring_occurrences, receipts, profiles, households`. Web підписується одним каналом на household (`household_id=eq.<id>`, для `households` — `id`); Realtime застосовує RLS, тож учасник не отримує подій про чужі особисті записи. Порт у ядрі — `LiveUpdates` (`createMemoryLiveUpdates` для тестів), адаптер — `createSupabaseLiveUpdates(client)`.
+
+## Фаза 9: AI-порадник і місячний дайджест
+
+Міграція `20261125030000_phase9_advisor.sql`.
+
+### Таблиці
+
+- `advisor_messages` — історія розмови з порадником: `household_id, user_id (default auth.uid()), role 'user' | 'assistant', content (1–8000), scope (період і фільтри відповіді, ≤ 2000), channel 'web' | 'telegram', created_at`. RLS: читати, писати й видаляти — **лише свої** рядки в household, де користувач — учасник (owner не бачить чужих розмов). Контекст моделі — останні 10 повідомлень (`ADVISOR_HISTORY`).
+- `advisor_actions` — пропозиції порадника, що чекають підтвердження: `kind 'budget' | 'goal', payload jsonb (payload.kind = kind), summary, status 'pending' | 'confirmed' | 'cancelled', result_id (id створеного бюджету/цілі), resolved_at`. RLS — лише свої. Тригер `private.tg_advisor_actions_transition`: зміст дії незмінний; дозволені переходи `pending → confirmed | cancelled`, `confirmed → confirmed` (записати `result_id`) і `confirmed → pending` (якщо виконання впало, поки `result_id` порожній). Ядро «забирає» дію умовним `update … where status = 'pending'`, тож подвійне підтвердження (дві кнопки, два пристрої) виконує дію один раз.
+- `llm_calls.purpose` += `advisor`, `digest_comment` — обидва входять у `ai_usage_today` (спільний денний ліміт household).
+
+### Черга і розклад
+
+- `private.jobs.kind` += `monthly_digest`; `private.enqueue_monthly_digests(now)` — у перший день бюджетного місяця (`households.month_start_day`) з 09:00 за часом household, якщо хтось у household має активний Telegram і `notify_digest_telegram`; ключ `monthly_digest:<hid>:<YYYY-MM завершеного місяця>` перевіряється серед усіх задач (раз на місяць). pg_cron — щогодини о :11; без pg_cron — через `bot_run_schedules()`, який тепер повертає ще й `monthly_digests`.
+
+### Ядро і адаптер
+
+- `services.advisor`: `history`, `record`, `clearHistory`, `pending`, `proposeBudget`, `proposeGoal`, `confirm`, `cancel`; порт — `listAdvisorMessages`, `addAdvisorMessage`, `clearAdvisorMessages`, `createAdvisorAction`, `getAdvisorAction`, `listAdvisorActions`, `transitionAdvisorAction(from, to)`.
+- `services.digest.monthly({ householdId, monthKey? })` — за замовчуванням щойно завершений бюджетний місяць; усе з `analytics.dashboard`, `budgets.overview`, `goals.overview` (власної арифметики над транзакціями немає).
+- `@crab/ai`: `runAdvisor` (цикл модель ↔ інструменти, до 5 раундів), `checkGrounding` (числа й дати відповіді проти результатів інструментів), `askAdvisor` (історія, ліміт, журнал, збереження), `digestComment`, `scriptedAdvisorReply` (фейкова модель), `evaluateAdvisor` (20 питань).

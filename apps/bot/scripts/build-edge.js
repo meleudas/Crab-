@@ -1,13 +1,12 @@
-// Збирає бота в один ESM-файл для Supabase Edge Function (Deno):
-// apps/bot/src/edge.ts → supabase/functions/telegram-bot/bundle.js (у .gitignore, перезбирається).
+// Збирає Edge Functions в ESM-файли для Supabase (Deno), у .gitignore, перезбираються:
+// apps/bot/src/edge.ts → supabase/functions/telegram-bot/bundle.js (бот);
+// apps/bot/src/advisor-edge.ts → supabase/functions/advisor/bundle.js (веб-порадник, фаза 9).
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
-await build({
-  entryPoints: [`${root}apps/bot/src/edge.ts`],
-  outfile: `${root}supabase/functions/telegram-bot/bundle.js`,
+const common = {
   bundle: true,
   format: 'esm',
   platform: 'browser',
@@ -16,4 +15,15 @@ await build({
   legalComments: 'none',
   logLevel: 'info',
   banner: { js: '// Згенеровано: pnpm --filter @crab/bot build:edge. Не редагувати вручну.' },
+};
+
+await build({
+  ...common,
+  entryPoints: [`${root}apps/bot/src/edge.ts`],
+  outfile: `${root}supabase/functions/telegram-bot/bundle.js`,
+});
+await build({
+  ...common,
+  entryPoints: [`${root}apps/bot/src/advisor-edge.ts`],
+  outfile: `${root}supabase/functions/advisor/bundle.js`,
 });
