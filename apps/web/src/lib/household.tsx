@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Household } from '@crab/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServices } from './services';
@@ -28,6 +29,13 @@ export function useSwitchHousehold() {
 /** Household з гарантією наявності — для сторінок усередині Layout. */
 export function useHousehold(): Household {
   const { household } = useCurrentHousehold();
-  if (!household) throw new Error('No current household');
-  return household;
+  const [last, setLast] = useState<Household | null>(household);
+  if (household && (last?.id !== household.id || last.deletedAt !== household.deletedAt)) {
+    setLast(household);
+  }
+  const current = household ?? last;
+  // Після soft-delete concurrent render ще коротко тримає сторінку;
+  // повертаємо останній відомий household, поки RequireHousehold не зніме Layout.
+  if (!current) throw new Error('No current household');
+  return current;
 }

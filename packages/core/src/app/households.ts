@@ -4,6 +4,7 @@ import { assertMonthStartDay } from '../time/period.js';
 import { isValidTimeZone, DEFAULT_TIME_ZONE } from '../time/timezone.js';
 import { ValidationError } from './errors.js';
 import type { Household } from './model.js';
+import type { DestructiveCredentials } from './destructive.js';
 import type { FinanceRepository, HouseholdPatchRecord, NotificationPrefsRecord } from './ports.js';
 
 function required(value: string, field: string, max: number): string {
@@ -70,7 +71,10 @@ export function createHouseholdService(repo: FinanceRepository) {
     },
 
     switchTo: (householdId: string) => repo.setCurrentHousehold(householdId),
-    remove: (householdId: string) => repo.deleteHousehold(householdId),
+    remove: (_householdId: string, creds: DestructiveCredentials) =>
+      repo.executeDestructive(creds.id, creds).then(() => undefined),
+    removeMember: (_householdId: string, _userId: string, creds: DestructiveCredentials) =>
+      repo.executeDestructive(creds.id, creds).then(() => undefined),
     restore: (householdId: string) => repo.restoreHousehold(householdId),
     invite: (householdId: string) => repo.createInvite(householdId),
     members: (householdId: string) => repo.listMembers(householdId),

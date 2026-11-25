@@ -1,6 +1,7 @@
 import { type GoalView, ValidationError, abs } from '@crab/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type SyntheticEvent, useState } from 'react';
+import { EmailConfirmDialog, type EmailConfirmRequest } from '../components/EmailConfirmDialog';
 import { ErrorBanner, Field } from '../components/Field';
 import { useToast } from '../components/Toast';
 import { errorMessage, useI18n } from '../i18n';
@@ -34,6 +35,7 @@ export function GoalsPage() {
 
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState<GoalForm>(EMPTY);
+  const [confirm, setConfirm] = useState<EmailConfirmRequest | null>(null);
   const save = useMutation({
     mutationFn: () => {
       const input = {
@@ -60,10 +62,6 @@ export function GoalsPage() {
   const archive = useMutation({
     mutationFn: (v: { id: string; archived: boolean }) =>
       services.goals.update(household.id, v.id, { archived: v.archived }),
-    onSuccess: refresh,
-  });
-  const remove = useMutation({
-    mutationFn: (id: string) => services.goals.remove(id),
     onSuccess: refresh,
   });
 
@@ -140,7 +138,11 @@ export function GoalsPage() {
                       type="button"
                       className="link danger"
                       onClick={() => {
-                        if (window.confirm(t('goals.deleteConfirm'))) remove.mutate(g.id);
+                        setConfirm({
+                          action: 'delete_goal',
+                          householdId: household.id,
+                          targets: [g.id],
+                        });
                       }}
                     >
                       {t('common.delete')}
@@ -150,13 +152,20 @@ export function GoalsPage() {
               </ul>
             </div>
           )}
-          <ErrorBanner
-            message={
-              (archive.error ?? remove.error)
-                ? errorMessage(t, archive.error ?? remove.error)
-                : null
-            }
-          />
+          <ErrorBanner message={archive.error ? errorMessage(t, archive.error) : null} />
+          {confirm && (
+            <EmailConfirmDialog
+              key={`${confirm.action}:${confirm.targets.join(',')}`}
+              request={confirm}
+              onClose={() => {
+                setConfirm(null);
+              }}
+              onConfirmed={() => {
+                setConfirm(null);
+                void refresh();
+              }}
+            />
+          )}
         </section>
         <form
           className="card"

@@ -7,6 +7,7 @@ import { useCurrentHousehold } from './lib/household';
 import { AccountsPage } from './pages/AccountsPage';
 import { AdvisorPage } from './pages/AdvisorPage';
 import { BudgetsPage } from './pages/BudgetsPage';
+import { ConfirmDeletePage } from './pages/ConfirmDeletePage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { GoalsPage } from './pages/GoalsPage';
 import { LoginPage } from './pages/LoginPage';
@@ -50,6 +51,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/invite/:token" element={<InviteRoute />} />
+      <Route path="/confirm-delete" element={<ConfirmDeletePage />} />
       <Route path="/households/new" element={<OnboardingPage />} />
       <Route element={<RequireHousehold />}>
         <Route

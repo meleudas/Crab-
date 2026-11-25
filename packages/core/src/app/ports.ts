@@ -1,5 +1,11 @@
 import type { RateBucket, RateLimitResult } from './rate-limits.js';
 import type {
+  DestructiveAction,
+  DestructiveChallenge,
+  DestructiveExecuteResult,
+  DestructivePreview,
+} from './destructive.js';
+import type {
   AdvisorAction,
   AdvisorActionStatus,
   AdvisorMessage,
@@ -200,6 +206,31 @@ export interface FinanceRepository {
   skipRecurringOccurrence(id: string): Promise<void>;
   /** Резерв бюджету: незакриті випадки + майбутні дати в [from, to). */
   recurringCommitments(filter: PeriodTotalsFilter): Promise<RecurringCommitmentRow[]>;
+
+  // підтвердження важливих видалень через пошту
+  getDestructiveChallenge(confirmationId: string): Promise<{
+    expiresAt: string;
+    preview: DestructivePreview;
+  }>;
+  previewDestructive(input: {
+    action: DestructiveAction;
+    householdId: string;
+    targets: readonly string[];
+  }): Promise<DestructivePreview>;
+  requestDestructive(input: {
+    action: DestructiveAction;
+    householdId: string;
+    targets: readonly string[];
+  }): Promise<DestructiveChallenge>;
+  executeDestructive(
+    confirmationId: string,
+    creds: { code?: string; linkToken?: string },
+  ): Promise<DestructiveExecuteResult>;
+  executeDestructiveDirect(input: {
+    action: DestructiveAction;
+    householdId: string;
+    targets: readonly string[];
+  }): Promise<DestructiveExecuteResult>;
 }
 
 /** null/undefined — не змінювати. */

@@ -8,6 +8,7 @@ import {
 } from '@crab/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type SyntheticEvent, useState } from 'react';
+import { EmailConfirmDialog, type EmailConfirmRequest } from '../components/EmailConfirmDialog';
 import { ErrorBanner, Field } from '../components/Field';
 import { useToast } from '../components/Toast';
 import { TransferForm } from '../components/TransferForm';
@@ -51,15 +52,7 @@ export function AccountsPage() {
       await refresh();
     },
   });
-  const archive = useMutation({
-    mutationFn: (id: string) => {
-      const acc = accounts.data?.find((a) => a.id === id);
-      if (!acc) throw new Error('not found');
-      return services.accounts.archive(acc);
-    },
-    onSuccess: refresh,
-  });
-
+  const [confirm, setConfirm] = useState<EmailConfirmRequest | null>(null);
   // Загальний баланс — у базовій валюті: валютні рахунки за курсом НБУ (рахує БД).
   const base = household.settings.baseCurrency;
   const total = worth.data?.total ?? money(0n, base);
@@ -132,7 +125,11 @@ export function AccountsPage() {
                         type="button"
                         className="link"
                         onClick={() => {
-                          archive.mutate(a.id);
+                          setConfirm({
+                            action: 'archive_account',
+                            householdId: household.id,
+                            targets: [a.id],
+                          });
                         }}
                       >
                         {t('common.archive')}
@@ -212,6 +209,19 @@ export function AccountsPage() {
           </button>
         </form>
       </div>
+      {confirm && (
+        <EmailConfirmDialog
+          key={`${confirm.action}:${confirm.targets.join(',')}`}
+          request={confirm}
+          onClose={() => {
+            setConfirm(null);
+          }}
+          onConfirmed={() => {
+            setConfirm(null);
+            void refresh();
+          }}
+        />
+      )}
       {transferFrom && accounts.data && (
         <div
           className="modal-backdrop"

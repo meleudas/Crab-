@@ -47,3 +47,14 @@ export class UndoConflictError extends DomainError {
     super('UNDO_CONFLICT', message);
   }
 }
+
+/** Підтвердження важливого видалення через пошту не пройшло або ще не зроблене. */
+export class ConfirmationError extends DomainError {
+  constructor(
+    readonly reason:
+      'required' | 'invalid' | 'expired' | 'used' | 'locked' | 'cooldown' | 'rate' | 'no_email',
+    message?: string,
+  ) {
+    super('CONFIRMATION', message ?? reason);
+  }
+}

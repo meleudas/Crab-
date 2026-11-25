@@ -48,6 +48,9 @@ jobs:
       - name: Deno smoke test порадника (CORS, 401/400, /healthz, deep health)
         working-directory: supabase/functions/advisor
         run: deno test --allow-env --allow-read smoke.test.ts
+      - name: Deno smoke test підтвердження видалень (CORS, 401, /healthz)
+        working-directory: supabase/functions/destructive-confirm
+        run: deno test --allow-env --allow-net=esm.sh,cdn.jsdelivr.net smoke.test.ts
 
   db:
     # Міграції + pgTAP-тести (RLS «чужий користувач», ролі, констрейнти) на локальному Supabase,

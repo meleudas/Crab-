@@ -25,7 +25,7 @@ select is((select count(*) from public.my_households()), 1::bigint, 'B бачи�
 
 -- ---------- Soft delete + restore ----------
 select tests.login_as(tests.id('a_owner'));
-select lives_ok(format($$select public.delete_household(%L)$$, tests.id('ha2')), 'owner видаляє household');
+select lives_ok(format($$select tests.confirm_execute('delete_household', %L, array[%L]::uuid[])$$, tests.id('ha2'), tests.id('ha2')), 'owner видаляє household після підтвердження');
 select ok((select deleted_at is not null from public.my_households() where household_id = tests.id('ha2')), 'видалений household видно owner''у як видалений');
 select is((select count(*) from public.categories where household_id = tests.id('ha2')), 0::bigint, 'дані видаленого household недоступні');
 select throws_ok(format($$insert into public.accounts (household_id, name, type, currency) values (%L, 'x', 'cash', 'UAH')$$, tests.id('ha2')),
@@ -55,9 +55,13 @@ select throws_ok($$select private.purge_deleted_households()$$, '42501', null, '
 
 -- ---------- Вихід останнього учасника ----------
 select tests.login_as(tests.id('b_owner'));
-select is(tests.affected(format($$delete from public.profiles where user_id = %L$$, tests.id('b_owner'))), 0::bigint,
-  'останній учасник «виходить» — профіль лишається');
+select throws_ok(format($$delete from public.profiles where user_id = %L$$, tests.id('b_owner')), '42501', null,
+  'без підтвердження з пошти останній учасник не виходить');
+select lives_ok(format($$select tests.confirm_execute('remove_member', %L, array[%L]::uuid[])$$, tests.id('hb'), tests.id('b_owner')),
+  'останній учасник виходить після підтвердження');
 select tests.logout();
+select is((select count(*) from public.profiles where user_id = tests.id('b_owner') and household_id = tests.id('hb')), 1::bigint,
+  'профіль лишається, щоб відновити household');
 select ok((select deleted_at is not null from public.households where id = tests.id('hb')), 'household soft-deleted після виходу останнього учасника');
 select tests.login_as(tests.id('b_owner'));
 select is((select count(*) from public.my_households() where deleted_at is not null), 1::bigint, 'він може побачити household як видалений');
@@ -66,7 +70,7 @@ select is((select count(*) from public.accounts where household_id = tests.id('h
 
 -- member виходить, коли є інші учасники — звичайне видалення профілю
 select tests.login_as(tests.id('a_member'));
-select is(tests.affected(format($$delete from public.profiles where user_id = %L$$, tests.id('a_member'))), 1::bigint, 'member виходить з household');
+select lives_ok(format($$select tests.confirm_execute('remove_member', %L, array[%L]::uuid[])$$, tests.id('ha'), tests.id('a_member')), 'member виходить з household після підтвердження');
 select is((select count(*) from public.households where id = tests.id('ha')), 0::bigint, 'і втрачає доступ');
 select tests.logout();
 select ok((select deleted_at is null from public.households where id = tests.id('ha')), 'household лишився активним для owner''а');

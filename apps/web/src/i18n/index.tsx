@@ -1,7 +1,8 @@
-import { DomainError, ValidationError } from '@crab/core';
+import { ConfirmationError, DomainError, ValidationError } from '@crab/core';
 import { type ReactNode, createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { en } from './en';
 import { type MessageKey, uk } from './uk';
+export type { MessageKey };
 
 export type Locale = 'uk' | 'en';
 const DICTIONARIES: Record<Locale, Record<MessageKey, string>> = { uk, en };
@@ -77,6 +78,12 @@ export function errorMessage(t: Translate, error: unknown): string {
         return t('error.undoExpired');
       case 'UNDO_CONFLICT':
         return t('error.undoConflict');
+      case 'CONFIRMATION':
+        if (error instanceof ConfirmationError) {
+          const key = `error.confirm.${error.reason}` as MessageKey;
+          return t(key);
+        }
+        return t('error.confirm.invalid');
     }
   }
   return t('error.generic');

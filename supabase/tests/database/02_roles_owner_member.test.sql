@@ -100,8 +100,8 @@ select is(tests.affected(format($$update public.profiles set role = 'owner' wher
 select is(tests.affected(format($$update public.profiles set role = 'member' where user_id = %L$$, tests.id('a_owner'))), 1::bigint,
   'після цього колишній owner може стати member');
 select tests.login_as(tests.id('a_member'));
-select is(tests.affected(format($$delete from public.profiles where user_id = %L and household_id = %L$$, tests.id('a_owner'), tests.id('ha'))), 1::bigint,
-  'новий owner видаляє учасника');
+select lives_ok(format($$select tests.confirm_execute('remove_member', %L, array[%L]::uuid[])$$, tests.id('ha'), tests.id('a_owner')),
+  'новий owner видаляє учасника після підтвердження з пошти');
 select tests.login_as(tests.id('a_owner'));
 select is((select count(*) from public.households where id = tests.id('ha')), 0::bigint, 'видалений учасник втрачає доступ');
 
@@ -144,7 +144,8 @@ select throws_ok(format($$insert into public.telegram_links (user_id, household_
 -- ---------- Видалення household (soft, 30 днів на відновлення; детально — у 04) ----------
 select tests.login_as(tests.id('b_owner'));
 select throws_ok(format($$delete from public.households where id = %L$$, tests.id('hb')), '42501', null, 'жорстке видалення household клієнтом заборонене');
-select lives_ok(format($$select public.delete_household(%L)$$, tests.id('hb')), 'owner видаляє household (soft delete)');
+select throws_ok(format($$select public.delete_household(%L)$$, tests.id('hb')), '42501', null, 'без підтвердження з пошти household не видаляється');
+select lives_ok(format($$select tests.confirm_execute('delete_household', %L, array[%L]::uuid[])$$, tests.id('hb'), tests.id('hb')), 'owner видаляє household після підтвердження (soft delete)');
 select is((select count(*) from public.accounts where household_id = tests.id('hb')), 0::bigint, 'дані видаленого household недоступні');
 select tests.logout();
 select is((select count(*) from public.accounts where household_id = tests.id('hb')), 1::bigint, 'дані фізично збережені для відновлення');

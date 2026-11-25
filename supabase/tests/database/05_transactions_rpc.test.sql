@@ -51,9 +51,11 @@ select is(private.round_half_even(2.51), 3::bigint, 'round_half_even(2.51) = 3')
 select throws_ok(format($$select public.create_transaction(%L, %L, 'expense', 0)$$, tests.id('ha'), tests.id('ha_card')), '23514', null, 'нульова сума');
 select throws_ok(format($$select public.create_transaction(%L, %L, 'expense', 100, p_category_id => %L)$$, tests.id('ha'), tests.id('ha_card'), tests.id('ha_salary')),
   '23514', null, 'категорія доходу для витрати');
-update public.accounts set deleted_at = now() where id = tests.id('ha_savings');
-select throws_ok(format($$select public.create_transaction(%L, %L, 'expense', 100)$$, tests.id('ha'), tests.id('ha_savings')), 'P0002', null, 'архівний рахунок');
-update public.accounts set deleted_at = null where id = tests.id('ha_savings');
+insert into public.accounts (household_id, name, type, currency)
+  values (tests.id('ha'), 'Порожній архів', 'cash', 'UAH');
+select tests.remember('ha_empty', (select id::text from public.accounts where name = 'Порожній архів' and household_id = tests.id('ha')));
+update public.accounts set deleted_at = now() where id = tests.id('ha_empty');
+select throws_ok(format($$select public.create_transaction(%L, %L, 'expense', 100)$$, tests.id('ha'), tests.id('ha_empty')), 'P0002', null, 'архівний рахунок');
 
 -- ---------- update_transaction ----------
 select is((select amount_minor from public.update_transaction(tests.id('t1'), '{"amount_minor": 7000, "note": "правка"}')), 7000::bigint, 'зміна суми');
