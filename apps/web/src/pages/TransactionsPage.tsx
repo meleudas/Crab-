@@ -220,7 +220,9 @@ export function TransactionsPage() {
                                   ? t('tx.sourceVoice')
                                   : tx.source === 'telegram_text'
                                     ? t('tx.sourceTelegram')
-                                    : null,
+                                    : tx.source === 'receipt'
+                                      ? t('tx.sourceReceipt')
+                                      : null,
                                 tx.note,
                               ]
                                 .filter(Boolean)

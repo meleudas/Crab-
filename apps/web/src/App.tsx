@@ -8,6 +8,7 @@ import { BudgetsPage } from './pages/BudgetsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { LoginPage } from './pages/LoginPage';
 import { InvitePage, OnboardingPage } from './pages/OnboardingPage';
+import { ReceiptsPage } from './pages/ReceiptsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { TransfersPage } from './pages/TransfersPage';
@@ -46,6 +47,7 @@ export function App() {
         <Route path="/transfers" element={<TransfersPage />} />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/budgets" element={<BudgetsPage />} />
+        <Route path="/receipts" element={<ReceiptsPage />} />
         <Route path="/categories" element={<CategoriesPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/transactions" replace />} />

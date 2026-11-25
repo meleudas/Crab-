@@ -146,7 +146,16 @@ export async function createHarness(
     });
   }
 
-  const photo = () => send('📷 (фото)', { photo: [{ file_id: 'p1' }] });
+  /** Фото чека: Telegram дає кілька розмірів; байти «лежать» під fileId найбільшого. */
+  function photo(fileId = 'p1', bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])) {
+    tg.files.set(fileId, bytes);
+    return send('📷 (фото чека)', {
+      photo: [
+        { file_id: `${fileId}-thumb`, file_size: 900, width: 90, height: 160 },
+        { file_id: fileId, file_size: bytes.byteLength, width: 1280, height: 2276 },
+      ],
+    });
+  }
 
   /** Зафіксувати в стенограмі те, що бот надіслав сам (push), поза діалогом. */
   const note = (line: string) => {

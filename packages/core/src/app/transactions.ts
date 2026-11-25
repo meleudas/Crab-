@@ -181,6 +181,15 @@ export function createTransactionService(repo: FinanceRepository, clock: () => I
     /** /undo бота: моя остання дія з транзакцією або переказом (рішення фази 4). */
     async undoLastEntry(householdId: string): Promise<UndoneEntry> {
       const { entityType, entityId } = await repo.undoLastEntry(householdId);
+      if (entityType === 'receipt') {
+        const receipt = await repo.getReceipt(entityId);
+        if (!receipt) throw new NotFoundError('Receipt not found');
+        return {
+          kind: 'receipt',
+          receipt,
+          transactions: await repo.transactionsOfReceipt(entityId),
+        };
+      }
       if (entityType === 'transfer') {
         const transfer = await repo.getTransfer(entityId);
         if (!transfer) throw new NotFoundError('Transfer not found');

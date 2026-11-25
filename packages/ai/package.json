@@ -10,7 +10,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "eval": "tsx --env-file-if-exists=../../.env src/eval/cli.ts"
+    "eval": "tsx --env-file-if-exists=../../.env src/eval/cli.ts",
+    "eval:receipts": "tsx --env-file-if-exists=../../.env src/eval/receipts-cli.ts"
   },
   "dependencies": {
     "@crab/core": "workspace:*"

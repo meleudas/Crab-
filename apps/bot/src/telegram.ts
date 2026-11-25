@@ -21,7 +21,12 @@ export interface TgMessage {
   readonly voice?: TgVoice;
   /** Аудіо-файл (теж розпізнаємо як голос). */
   readonly audio?: TgVoice;
-  readonly photo?: readonly { readonly file_id: string }[];
+  readonly photo?: readonly {
+    readonly file_id: string;
+    readonly file_size?: number;
+    readonly width?: number;
+    readonly height?: number;
+  }[];
   readonly caption?: string;
 }
 

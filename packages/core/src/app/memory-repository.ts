@@ -2,9 +2,10 @@ import { convert, createFxRateSnapshot } from '../money/fx.js';
 import { money } from '../money/money.js';
 import type { CurrencyCode } from '../money/currency.js';
 import { householdSettings } from '../household.js';
-import { addDays } from '../time/local-date.js';
+import { addDays, today } from '../time/local-date.js';
 import { householdMonthOf } from '../time/period.js';
-import { ConflictError, FxRateMissingError, NotFoundError } from './errors.js';
+import { ConflictError, FxRateMissingError, NotFoundError, ValidationError } from './errors.js';
+import { receiptGroups, receiptSumOk } from './receipts.js';
 import type { LocalDate } from '../time/local-date.js';
 import type {
   Account,
@@ -15,6 +16,8 @@ import type {
   Household,
   Member,
   PeriodTotalRow,
+  Receipt,
+  ReceiptItem,
   Transaction,
   Transfer,
 } from './model.js';
@@ -47,7 +50,12 @@ export function createMemoryRepository(
   budgets: Budget[];
   budgetLimits: { budgetId: string; month: LocalDate; amountMinor: bigint }[];
   categoryRules: CategoryRule[];
+  receipts: Receipt[];
+  /** Фото в «Storage»: шлях → байти. */
+  receiptImages: Map<string, Uint8Array>;
   linkTelegram(token: string, username: string | null): void;
+  /** Тестовий хелпер: витрата на AI (аналог llm_calls.cost_usd). */
+  recordAiCost(householdId: string, costUsd: number): void;
 } {
   const userId = seed.userId ?? 'user-1';
   const households: Household[] = [];
@@ -61,7 +69,7 @@ export function createMemoryRepository(
   const budgetLimits: { budgetId: string; month: LocalDate; amountMinor: bigint }[] = [];
   // журнал моїх дій для /undo (аналог audit_log)
   const actions: {
-    entityType: 'transaction' | 'transfer';
+    entityType: 'transaction' | 'transfer' | 'receipt';
     entityId: string;
     /** Дія-undo: стан до неї (щоб повторний /undo повернув). */
     undoOf?: { kind: 'transaction'; state: Transaction } | { kind: 'transfer'; state: Transfer };
@@ -69,6 +77,10 @@ export function createMemoryRepository(
   const defaultAccounts = new Map<string, string | null>();
   const budgetAlertsOff = new Set<string>();
   const categoryRules: CategoryRule[] = [];
+  const receipts: Receipt[] = [];
+  const receiptImages = new Map<string, Uint8Array>();
+  const aiCosts: { householdId: string; costUsd: number }[] = [];
+  const aiLimits = new Map<string, number>();
   const notifyExpense = (t: Transaction) => {
     if (t.type === 'expense' && t.deletedAt === null)
       seed.onExpenseChange?.(t.householdId, t.localDate);
@@ -388,6 +400,7 @@ export function createMemoryRepository(
         isShared: input.isShared,
         userId,
         source: input.source,
+        receiptId: currentReceiptId,
         deletedAt: null,
       };
       transactions.push(t);
@@ -461,6 +474,17 @@ export function createMemoryRepository(
       const last = actions.at(-1);
       if (!last) throw new NotFoundError('Nothing to undo');
       const { entityType, entityId } = last;
+      if (entityType === 'receipt') {
+        const own = transactions.filter((t) => t.receiptId === entityId);
+        const restore = own.every((t) => t.deletedAt !== null);
+        for (const t of own) {
+          const next = { ...t, deletedAt: restore ? null : new Date().toISOString() };
+          transactions[transactions.indexOf(t)] = next;
+          notifyExpense(next);
+        }
+        actions.push({ entityType, entityId });
+        return { entityType, entityId };
+      }
       if (entityType === 'transaction') {
         const i = transactions.findIndex((t) => t.id === entityId);
         const before = transactions[i];
@@ -479,6 +503,210 @@ export function createMemoryRepository(
         actions.push({ entityType, entityId, undoOf: { kind: 'transfer', state: before } });
       }
       return { entityType, entityId };
+    },
+    // ---------- чеки (фаза 6) ----------
+    createReceipt(input) {
+      household(input.householdId);
+      const rid = id('rc');
+      const ext =
+        input.mimeType === 'image/png' ? 'png' : input.mimeType === 'image/webp' ? 'webp' : 'jpg';
+      const r: Receipt = {
+        id: rid,
+        householdId: input.householdId,
+        userId,
+        isShared: input.isShared,
+        status: 'processing',
+        storagePath: `${input.householdId}/${rid}.${ext}`,
+        imageHash: input.imageHash,
+        source: input.source,
+        merchant: null,
+        total: null,
+        purchasedOn: null,
+        fiscalNumber: null,
+        confidence: null,
+        review: [],
+        accountId: null,
+        createdAt: new Date(Date.now() + seq).toISOString(),
+        savedAt: null,
+        items: [],
+      };
+      receipts.push(r);
+      return Promise.resolve(r);
+    },
+    uploadReceiptImage(path, data) {
+      receiptImages.set(path, data);
+      return Promise.resolve();
+    },
+    receiptImageUrl: (path, ttl) => Promise.resolve(`memory://receipts/${path}?ttl=${String(ttl)}`),
+    removeReceiptImage(path) {
+      receiptImages.delete(path);
+      return Promise.resolve();
+    },
+    setReceiptParse(rid, parse) {
+      const r = receipts.find((x) => x.id === rid);
+      if (!r) throw new NotFoundError('Receipt not found');
+      if (!['processing', 'parsed', 'failed'].includes(r.status))
+        throw new ConflictError('Receipt is closed');
+      const h = household(r.householdId);
+      const currency = parse.currency ?? h.settings.baseCurrency;
+      const items: ReceiptItem[] = parse.items.map((it, i) => ({
+        id: id('ri'),
+        position: i + 1,
+        name: it.name,
+        quantity: it.quantity,
+        amount: money(it.amountMinor, currency),
+        categoryId: it.categoryId,
+        categorySource: it.categorySource,
+        needsReview: it.needsReview,
+      }));
+      const next: Receipt = {
+        ...r,
+        status: parse.status,
+        merchant: parse.merchant,
+        total: parse.totalMinor === null ? null : money(parse.totalMinor, currency),
+        purchasedOn: parse.purchasedOn,
+        fiscalNumber: parse.fiscalNumber,
+        confidence: parse.confidence,
+        review: [...parse.review],
+        items,
+      };
+      receipts[receipts.indexOf(r)] = next;
+      return Promise.resolve(next);
+    },
+    getReceipt: (rid) => Promise.resolve(receipts.find((r) => r.id === rid) ?? null),
+    listReceipts: (hid, limit) =>
+      Promise.resolve(
+        receipts
+          .filter((r) => r.householdId === hid)
+          .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+          .slice(0, limit),
+      ),
+    findSimilarReceipts(rid) {
+      const r = receipts.find((x) => x.id === rid);
+      if (!r) return Promise.resolve([]);
+      return Promise.resolve(
+        receipts
+          .filter(
+            (o) =>
+              o.householdId === r.householdId &&
+              o.id !== r.id &&
+              o.status === 'saved' &&
+              (o.imageHash === r.imageHash ||
+                (r.total !== null &&
+                  o.total?.amount === r.total.amount &&
+                  o.purchasedOn === r.purchasedOn &&
+                  (o.merchant ?? '').toLowerCase() === (r.merchant ?? '').toLowerCase())),
+          )
+          .map((o) => ({
+            id: o.id,
+            merchant: o.merchant,
+            total: o.total,
+            purchasedOn: o.purchasedOn,
+            savedAt: o.savedAt,
+            match: o.imageHash === r.imageHash ? ('image' as const) : ('details' as const),
+          })),
+      );
+    },
+    async confirmReceipt(input) {
+      const r = receipts.find((x) => x.id === input.receiptId);
+      if (!r) throw new NotFoundError('Receipt not found');
+      if (r.status === 'saved') return transactions.filter((t) => t.receiptId === r.id);
+      if (r.status !== 'parsed') throw new ConflictError('Receipt is closed');
+      const h = household(r.householdId);
+      const acc = accounts.find((a) => a.id === input.accountId && a.householdId === r.householdId);
+      if (!acc) throw new NotFoundError('Account not found');
+      const currency = r.total?.currency ?? h.settings.baseCurrency;
+      if (acc.currency !== currency) throw new ValidationError('accountId', 'receipt_currency');
+      const edits = new Map(input.items.map((i) => [i.id, i.categoryId]));
+      const items = r.items.map((i) =>
+        edits.has(i.id) && edits.get(i.id) !== i.categoryId
+          ? { ...i, categoryId: edits.get(i.id) ?? null, categorySource: 'user' as const }
+          : i,
+      );
+      for (const i of items) {
+        const c = i.categoryId ? categories.find((x) => x.id === i.categoryId) : null;
+        if (i.categoryId && (c?.kind !== 'expense' || c.archived))
+          throw new ValidationError('categoryId', 'category_kind');
+      }
+      const totalMinor = input.totalMinor ?? r.total?.amount ?? null;
+      if (totalMinor === null || totalMinor <= 0n) throw new ValidationError('total', 'required');
+      const amounts = items.map((i) => ({ ...i, amountMinor: i.amount.amount }));
+      if (!receiptSumOk(totalMinor, amounts))
+        throw new ValidationError('total', 'receipt_sum_mismatch');
+      const groups = receiptGroups(totalMinor, amounts);
+      if (groups.some((g) => g.amountMinor <= 0n))
+        throw new ValidationError('total', 'receipt_group_negative');
+      const date = input.purchasedOn ?? r.purchasedOn ?? today(h.settings.timeZone);
+      const merchant = input.merchant ?? r.merchant;
+      const before = actions.length;
+      const created: Transaction[] = [];
+      currentReceiptId = r.id;
+      try {
+        for (const g of groups) {
+          created.push(
+            await repo.createTransaction({
+              householdId: r.householdId,
+              accountId: acc.id,
+              type: 'expense',
+              amountMinor: g.amountMinor,
+              occurredAt: `${date}T10:00:00Z`,
+              localDate: date,
+              categoryId: g.categoryId,
+              merchant,
+              note:
+                g.items
+                  .map((i) => i.name)
+                  .join(', ')
+                  .slice(0, 300) || null,
+              isShared: r.isShared,
+              source: 'receipt',
+              rawInput: null,
+              idempotencyKey: `receipt:${r.id}:${g.categoryId ?? 'none'}`,
+              fxRate: null,
+            }),
+          );
+        }
+      } finally {
+        currentReceiptId = null;
+      }
+      actions.splice(before); // одна дія «чек» замість кількох транзакцій
+      actions.push({ entityType: 'receipt', entityId: r.id });
+      receipts[receipts.indexOf(r)] = {
+        ...r,
+        items,
+        status: 'saved',
+        total: money(totalMinor, currency),
+        purchasedOn: date,
+        merchant,
+        accountId: acc.id,
+        savedAt: new Date().toISOString(),
+      };
+      return created;
+    },
+    discardReceipt(rid) {
+      const r = receipts.find((x) => x.id === rid);
+      if (!r) throw new NotFoundError('Receipt not found');
+      for (const t of transactions.filter((x) => x.receiptId === rid && x.deletedAt === null)) {
+        transactions[transactions.indexOf(t)] = { ...t, deletedAt: new Date().toISOString() };
+      }
+      receipts[receipts.indexOf(r)] = { ...r, status: 'discarded' };
+      return Promise.resolve(r.storagePath);
+    },
+    transactionsOfReceipt: (rid) =>
+      Promise.resolve(transactions.filter((t) => t.receiptId === rid)),
+
+    aiUsageToday(hid) {
+      const h = household(hid);
+      return Promise.resolve({
+        spentUsd: aiCosts.filter((c) => c.householdId === hid).reduce((s, c) => s + c.costUsd, 0),
+        limitUsd: aiLimits.get(hid) ?? 1,
+        localDate: today(h.settings.timeZone),
+      });
+    },
+    setAiDailyLimit(hid, limitUsd) {
+      household(hid);
+      aiLimits.set(hid, limitUsd);
+      return Promise.resolve();
     },
     getTransfer: (tid) => Promise.resolve(transfers.find((t) => t.id === tid) ?? null),
     listTransfers(filter) {
@@ -690,6 +918,7 @@ export function createMemoryRepository(
     },
   };
   const dupKeys = new Map<string, string>();
+  let currentReceiptId: string | null = null;
 
   function priceTransfer(
     from: Account,
@@ -729,6 +958,11 @@ export function createMemoryRepository(
     budgets,
     budgetLimits,
     categoryRules,
+    receipts,
+    receiptImages,
+    recordAiCost(householdId: string, costUsd: number) {
+      aiCosts.push({ householdId, costUsd });
+    },
     /** Тестовий хелпер: імітує споживання токена ботом. */
     linkTelegram(token: string, username: string | null) {
       if (!telegramTokens.delete(token)) throw new NotFoundError('Link token is invalid');

@@ -11,6 +11,8 @@ export interface OpenAiConfig {
   /** Дешева модель для парсингу (SPEC M10). */
   readonly parseModel?: string;
   readonly transcribeModel?: string;
+  /** Vision-модель для чеків (фаза 6). */
+  readonly receiptModel?: string;
   readonly baseUrl?: string;
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
@@ -18,6 +20,17 @@ export interface OpenAiConfig {
 
 export const OPENAI_DEFAULT_PARSE_MODEL = 'gpt-4o-mini';
 export const OPENAI_DEFAULT_TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
+export const OPENAI_DEFAULT_RECEIPT_MODEL = 'gpt-4.1-mini';
+
+/** base64 без Buffer (Node і Deno однаково). */
+export function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
 
 function errorFor(status: number, body: string): AiProviderError {
   const detail = body.slice(0, 200);
@@ -38,9 +51,15 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
   const base = (config.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '');
   const parseModel = config.parseModel ?? OPENAI_DEFAULT_PARSE_MODEL;
   const transcribeModel = config.transcribeModel ?? OPENAI_DEFAULT_TRANSCRIBE_MODEL;
+  const receiptModel = config.receiptModel ?? OPENAI_DEFAULT_RECEIPT_MODEL;
   const timeoutMs = config.timeoutMs ?? 20_000;
 
-  async function post(path: string, body: string | FormData, json: boolean): Promise<unknown> {
+  async function post(
+    path: string,
+    body: string | FormData,
+    json: boolean,
+    timeout = timeoutMs,
+  ): Promise<unknown> {
     let res: Response;
     try {
       res = await doFetch(`${base}${path}`, {
@@ -50,13 +69,13 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
           ...(json ? { 'content-type': 'application/json' } : {}),
         },
         body,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(timeout),
       });
     } catch (error) {
-      const timeout = error instanceof Error && error.name === 'TimeoutError';
+      const isTimeout = error instanceof Error && error.name === 'TimeoutError';
       throw new AiProviderError(
-        timeout ? 'timeout' : 'unavailable',
-        timeout ? 'OpenAI timeout' : `OpenAI network error: ${String(error)}`,
+        isTimeout ? 'timeout' : 'unavailable',
+        isTimeout ? 'OpenAI timeout' : `OpenAI network error: ${String(error)}`,
       );
     }
     const text = await res.text();
@@ -73,14 +92,29 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
     estimateCostUsd: (model, usage) => openAiCostUsd(model, usage),
 
     async completeJson(request): Promise<JsonCompletion> {
+      const images = request.images ?? [];
+      const model = images.length > 0 ? receiptModel : parseModel;
+      const userContent =
+        images.length === 0
+          ? request.user
+          : [
+              { type: 'text', text: request.user },
+              ...images.map((img) => ({
+                type: 'image_url',
+                image_url: {
+                  url: `data:${img.mimeType};base64,${toBase64(img.data)}`,
+                  detail: 'high',
+                },
+              })),
+            ];
       const data = (await post(
         '/chat/completions',
         JSON.stringify({
-          model: parseModel,
+          model,
           temperature: 0,
           messages: [
             { role: 'system', content: request.system },
-            { role: 'user', content: request.user },
+            { role: 'user', content: userContent },
           ],
           response_format: {
             type: 'json_schema',
@@ -88,6 +122,7 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
           },
         }),
         true,
+        images.length > 0 ? Math.max(timeoutMs, 45_000) : timeoutMs,
       )) as {
         model?: string;
         choices?: { message?: { content?: string | null; refusal?: string | null } }[];
@@ -96,7 +131,7 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
       const message = data.choices?.[0]?.message;
       return {
         content: message?.content ?? '',
-        model: data.model ?? parseModel,
+        model: data.model ?? model,
         usage: {
           inputTokens: data.usage?.prompt_tokens ?? 0,
           outputTokens: data.usage?.completion_tokens ?? 0,

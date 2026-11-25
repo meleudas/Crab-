@@ -12,7 +12,12 @@ import {
   ForbiddenError,
   FxRateMissingError,
   type Household,
+  type Json,
   type LocalDate,
+  type Receipt,
+  type ReceiptItemCategorySource,
+  type ReceiptReviewField,
+  type ReceiptStatus,
   NotFoundError,
   type Tables,
   type Transaction,
@@ -99,7 +104,7 @@ function fromDbMinor(value: number | string): bigint {
 }
 
 const TX_COLUMNS =
-  'id, household_id, account_id, type, amount_minor, currency, base_amount_minor, fx_rate, occurred_at, local_date, category_id, merchant, note, is_shared, user_id, source, deleted_at';
+  'id, household_id, account_id, type, amount_minor, currency, base_amount_minor, fx_rate, occurred_at, local_date, category_id, merchant, note, is_shared, user_id, source, receipt_id, deleted_at';
 
 function toTransaction(
   row:
@@ -133,9 +138,55 @@ function toTransaction(
     isShared: row.is_shared,
     userId: row.user_id,
     source: row.source,
+    receiptId: row.receipt_id,
     deletedAt: row.deleted_at,
   };
 }
+
+type ReceiptRow = Tables<'receipts'>;
+type ReceiptItemRow = Tables<'receipt_items'>;
+const RECEIPT_REVIEW = new Set<string>(['merchant', 'date', 'total', 'items']);
+const ITEM_SOURCES = new Set<string>(['rule', 'ai', 'keywords', 'user']);
+
+function toReceipt(row: ReceiptRow, items: readonly ReceiptItemRow[], base: CurrencyCode): Receipt {
+  const currency = row.currency ? assertCurrencyCode(row.currency) : base;
+  return {
+    id: row.id,
+    householdId: row.household_id,
+    userId: row.user_id,
+    isShared: row.is_shared,
+    status: row.status as ReceiptStatus,
+    storagePath: row.storage_path,
+    imageHash: row.image_hash,
+    source: row.source === 'web' ? 'web' : 'telegram',
+    merchant: row.merchant,
+    total: row.total_minor === null ? null : money(fromDbMinor(row.total_minor), currency),
+    purchasedOn: row.purchased_on as LocalDate | null,
+    fiscalNumber: row.fiscal_number,
+    confidence: row.confidence,
+    review: row.review.filter((f): f is ReceiptReviewField => RECEIPT_REVIEW.has(f)),
+    accountId: row.account_id,
+    createdAt: row.created_at,
+    savedAt: row.saved_at,
+    items: [...items]
+      .sort((a, b) => a.position - b.position)
+      .map((i) => ({
+        id: i.id,
+        position: i.position,
+        name: i.name,
+        quantity: i.quantity,
+        amount: money(fromDbMinor(i.amount_minor), currency),
+        categoryId: i.category_id,
+        categorySource:
+          i.category_source && ITEM_SOURCES.has(i.category_source)
+            ? (i.category_source as ReceiptItemCategorySource)
+            : null,
+        needsReview: i.needs_review,
+      })),
+  };
+}
+
+const RECEIPTS_BUCKET = 'receipts';
 
 function toAccount(row: Tables<'accounts'>): Account {
   const currency = assertCurrencyCode(row.currency);
@@ -606,7 +657,12 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
       const row = rows[0];
       if (!row) throw new NotFoundError('Nothing to undo');
       return {
-        entityType: row.entity_type === 'transfers' ? 'transfer' : 'transaction',
+        entityType:
+          row.entity_type === 'transfers'
+            ? 'transfer'
+            : row.entity_type === 'receipts'
+              ? 'receipt'
+              : 'transaction',
         entityId: row.entity_id,
       };
     },
@@ -616,6 +672,157 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
       );
     },
 
+    // ---------- чеки (фаза 6) ----------
+    async createReceipt(input) {
+      const row = unwrap(
+        await client.rpc('create_receipt', {
+          p_household_id: input.householdId,
+          p_image_hash: input.imageHash,
+          p_mime_type: input.mimeType,
+          p_is_shared: input.isShared,
+          p_source: input.source,
+        }),
+      );
+      return toReceipt(row, [], await baseOf(row.household_id));
+    },
+    async uploadReceiptImage(path, data, mimeType) {
+      const { error } = await client.storage
+        .from(RECEIPTS_BUCKET)
+        .upload(path, new Blob([new Uint8Array(data)], { type: mimeType }), {
+          contentType: mimeType,
+          upsert: false,
+        });
+      if (error) throw new DomainError('STORAGE', error.message);
+    },
+    async receiptImageUrl(path, expiresInSec) {
+      const { data, error } = await client.storage
+        .from(RECEIPTS_BUCKET)
+        .createSignedUrl(path, expiresInSec);
+      if (error) throw new NotFoundError(error.message);
+      return data.signedUrl;
+    },
+    async removeReceiptImage(path) {
+      const { error } = await client.storage.from(RECEIPTS_BUCKET).remove([path]);
+      if (error) throw new DomainError('STORAGE', error.message);
+    },
+    async setReceiptParse(receiptId, parse) {
+      const row = unwrap(
+        await client.rpc('set_receipt_parse', {
+          p_receipt_id: receiptId,
+          p_status: parse.status,
+          p_merchant: parse.merchant ?? SQL_NULL,
+          p_total_minor:
+            parse.totalMinor === null
+              ? (SQL_NULL as unknown as number)
+              : toDbMinor(parse.totalMinor),
+          p_currency: parse.currency ?? SQL_NULL,
+          p_purchased_on: parse.purchasedOn ?? SQL_NULL,
+          p_fiscal_number: parse.fiscalNumber ?? SQL_NULL,
+          p_confidence: parse.confidence ?? (SQL_NULL as unknown as number),
+          p_review: [...parse.review],
+          p_ocr_payload: (parse.ocrPayload ?? null) as Json,
+          p_items: parse.items.map((i) => ({
+            name: i.name,
+            quantity: i.quantity,
+            amount_minor: toDbMinor(i.amountMinor),
+            category_id: i.categoryId,
+            category_source: i.categorySource,
+            needs_review: i.needsReview,
+          })),
+        }),
+      );
+      const items = unwrap(
+        await client.from('receipt_items').select('*').eq('receipt_id', row.id).order('position'),
+      );
+      return toReceipt(row, items, await baseOf(row.household_id));
+    },
+    async getReceipt(id) {
+      const result = await client
+        .from('receipts')
+        .select('*, receipt_items(*)')
+        .eq('id', id)
+        .maybeSingle();
+      check(result);
+      if (!result.data) return null;
+      const { receipt_items: items, ...row } = result.data;
+      return toReceipt(row, items, await baseOf(row.household_id));
+    },
+    async listReceipts(householdId, limit) {
+      const rows = unwrap(
+        await client
+          .from('receipts')
+          .select('*, receipt_items(*)')
+          .eq('household_id', householdId)
+          .order('created_at', { ascending: false })
+          .limit(limit),
+      );
+      const base = await baseOf(householdId);
+      return rows.map(({ receipt_items: items, ...row }) => toReceipt(row, items, base));
+    },
+    async findSimilarReceipts(receiptId) {
+      const rows = unwrap(await client.rpc('find_similar_receipts', { p_receipt_id: receiptId }));
+      return rows.map((r) => ({
+        id: r.id,
+        merchant: r.merchant,
+        total:
+          (r.total_minor as number | null) === null || !r.currency
+            ? null
+            : money(fromDbMinor(r.total_minor), assertCurrencyCode(r.currency)),
+        purchasedOn: r.purchased_on as LocalDate | null,
+        savedAt: r.saved_at,
+        match: r.match === 'image' ? ('image' as const) : ('details' as const),
+      }));
+    },
+    async confirmReceipt(input) {
+      const rows = unwrap(
+        await client.rpc('confirm_receipt', {
+          p_receipt_id: input.receiptId,
+          p_account_id: input.accountId,
+          p_items: input.items.map((i) => ({ id: i.id, category_id: i.categoryId })),
+          p_total_minor:
+            input.totalMinor === null
+              ? (SQL_NULL as unknown as number)
+              : toDbMinor(input.totalMinor),
+          p_purchased_on: input.purchasedOn ?? SQL_NULL,
+          p_merchant: input.merchant ?? SQL_NULL,
+        }),
+      );
+      return Promise.all(rows.map((r) => tx(r)));
+    },
+    async discardReceipt(id) {
+      const result = await client.rpc('discard_receipt', { p_receipt_id: id });
+      check(result);
+      return result.data ?? null;
+    },
+    async transactionsOfReceipt(receiptId) {
+      const rows = unwrap(
+        await client
+          .from('transactions')
+          .select('*')
+          .eq('receipt_id', receiptId)
+          .order('created_at'),
+      );
+      return Promise.all(rows.map((r) => tx(r)));
+    },
+
+    async aiUsageToday(householdId) {
+      const rows = unwrap(await client.rpc('ai_usage_today', { p_household_id: householdId }));
+      const row = rows[0];
+      if (!row) throw new NotFoundError('Household not found');
+      return {
+        spentUsd: row.spent_usd,
+        limitUsd: row.limit_usd,
+        localDate: row.local_date as LocalDate,
+      };
+    },
+    async setAiDailyLimit(householdId, limitUsd) {
+      check(
+        await client.rpc('set_ai_daily_limit', {
+          p_household_id: householdId,
+          p_limit_usd: limitUsd,
+        }),
+      );
+    },
     async getTransfer(id) {
       const result = await client.from('transfers').select('*').eq('id', id).maybeSingle();
       check(result);

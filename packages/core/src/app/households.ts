@@ -89,6 +89,16 @@ export function createHouseholdService(repo: FinanceRepository) {
     setBudgetNotifications: (householdId: string, enabled: boolean) =>
       repo.setBudgetNotifications(householdId, enabled),
 
+    /** Витрати household на AI сьогодні і денний ліміт (фаза 6). */
+    aiUsage: (householdId: string) => repo.aiUsageToday(householdId),
+
+    /** Денний ліміт витрат на AI, USD (лише owner; 0 — AI вимкнено). */
+    async setAiDailyLimit(householdId: string, limitUsd: number): Promise<void> {
+      if (!Number.isFinite(limitUsd) || limitUsd < 0 || limitUsd > 1000)
+        throw new ValidationError('aiDailyLimit', 'invalid');
+      await repo.setAiDailyLimit(householdId, Math.round(limitUsd * 100) / 100);
+    },
+
     async acceptInvite(token: string, displayName: string): Promise<string> {
       const t = token.trim();
       if (!/^[0-9a-f]{32,64}$/i.test(t)) throw new ValidationError('token', 'invalid');

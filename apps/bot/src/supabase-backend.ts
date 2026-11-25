@@ -283,7 +283,13 @@ export function createSupabaseBotBackend(config: SupabaseBotConfig): BotBackend 
         householdId: j.household_id,
         localDate: ((j.payload as { local_date?: string } | null)?.local_date ?? '') as LocalDate,
         attempts: j.attempts,
+        timeZone: j.time_zone,
       }));
+    },
+    async deferJob(jobId, until) {
+      check(
+        (await service.rpc('bot_defer_job', { p_job_id: Number(jobId), p_until: until })).error,
+      );
     },
     async finishJob(jobId, error) {
       check(

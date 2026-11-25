@@ -2,7 +2,7 @@
   "name": "@crab/bot",
   "version": "0.0.0",
   "private": true,
-  "description": "Telegram-бот Crab: введення витрат текстом і голосом (AI з підтвердженням), перекази, алерти бюджетів.",
+  "description": "Telegram-бот Crab: введення витрат текстом, голосом і фото чеків (AI з підтвердженням), перекази, алерти бюджетів.",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

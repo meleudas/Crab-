@@ -2,6 +2,7 @@ import {
   type AiEntryResult,
   type AiProvider,
   MAX_VOICE_SECONDS,
+  isSimpleEntry,
   parseEntryWithAi,
   transcribeVoice,
   voicePrompt,
@@ -41,6 +42,7 @@ import {
   type BudgetNotifier,
   alertLines,
   budgetAlertText,
+  claimCrossing,
   createBudgetNotifier,
 } from './notifier.js';
 import type {
@@ -52,6 +54,7 @@ import type {
   TgUpdate,
   TgUser,
 } from './telegram.js';
+import { createReceiptFlow } from './receipt-flow.js';
 import * as T from './texts.js';
 
 export interface BotDeps {
@@ -64,13 +67,15 @@ export interface BotDeps {
   readonly ai?: AiProvider | null;
   /** Алерти бюджетів; за замовчуванням — поверх того ж backend і telegram. */
   readonly notifier?: BudgetNotifier;
+  /** Тихі години 22:00–8:00 для push-алертів (за замовчуванням увімкнені). */
+  readonly quietHours?: boolean;
 }
 
 /** Ліміт розміру голосового (Telegram віддає ботам файли до 20 МБ; нам вистачить 2 МБ ≈ 2 хв). */
 const MAX_VOICE_BYTES = 2_000_000;
 
 /** Контекст одного апдейту від привʼязаного користувача. */
-interface Ctx {
+export interface Ctx {
   readonly chatId: number;
   readonly session: BotSession;
   readonly services: FinanceServices;
@@ -105,7 +110,29 @@ export function createBot(deps: BotDeps) {
       telegram,
       logger: log,
       ...(deps.clock ? { clock: deps.clock } : {}),
+      ...(deps.quietHours === false ? { quietHours: false } : {}),
     });
+
+  /** Денний ліміт AI household (рішення фази 6): вичерпано — AI не викликаємо. */
+  async function aiAllowed(ctx: Ctx): Promise<boolean> {
+    if (!ai) return false;
+    try {
+      const usage = await ctx.services.households.aiUsage(ctx.household.id);
+      return usage.spentUsd < usage.limitUsd;
+    } catch (error) {
+      log.error('ai usage check failed', error);
+      return true; // збій перевірки не блокує запис (ліміт — захист від перевитрат, не безпеки)
+    }
+  }
+
+  const receipts = createReceiptFlow({
+    telegram,
+    ai,
+    log,
+    aiAllowed: (ctx) => aiAllowed(ctx),
+    budgetWarning: (ctx, date, categoryIds) => budgetWarning(ctx, date, categoryIds),
+    afterSave: () => notifier.drain().then(() => undefined),
+  });
 
   async function send(chatId: number, text: string, keyboard?: InlineKeyboard) {
     return telegram.sendMessage({
@@ -176,7 +203,7 @@ export function createBot(deps: BotDeps) {
       if (ctx === 'unlinked') return reply(chatId, T.NOT_LINKED);
       if (ctx === 'no_household') return reply(chatId, T.NO_HOUSEHOLD);
       if (voice) return onVoice(ctx, voice, message);
-      return reply(chatId, T.PHOTO_LATER);
+      return receipts.onPhoto(ctx, message);
     }
     const text = message.text?.trim();
     if (!text) return;
@@ -217,6 +244,10 @@ export function createBot(deps: BotDeps) {
       case '/cancel': {
         const cancelled = await ctx.session.drafts.cancelPending(chatId);
         for (const d of cancelled) {
+          if (d.kind === 'receipt') {
+            await receipts.cancel(ctx, d);
+            continue;
+          }
           await resolveCalls(ctx, d, false);
           await closeCard(d, '❌ Скасовано.');
         }
@@ -233,7 +264,9 @@ export function createBot(deps: BotDeps) {
   // ---------------------------------------------------------------- текст → чернетка
   async function onText(ctx: Ctx, text: string, message: TgMessage): Promise<void> {
     const waiting = await ctx.session.drafts.findAwaiting(ctx.chatId);
-    if (waiting) {
+    if (waiting?.kind === 'receipt') {
+      if (await receipts.onText(ctx, waiting, text)) return;
+    } else if (waiting) {
       if (await answerAwaiting(ctx, waiting, text)) return;
       // це новий запис — попередня чернетка лишається з кнопками, але більше не чекає тексту
       await showCard(ctx, await ctx.session.drafts.update(waiting.id, { awaiting: null }));
@@ -255,7 +288,8 @@ export function createBot(deps: BotDeps) {
     const accounts = await ctx.accounts();
     const categories = await ctx.categories();
     const rules = await ctx.services.categories.rules(ctx.household.id);
-    if (ai)
+    const allowed = await aiAllowed(ctx);
+    if (allowed)
       await telegram
         .sendChatAction({ chat_id: ctx.chatId, action: 'typing' })
         .catch(() => undefined);
@@ -268,8 +302,13 @@ export function createBot(deps: BotDeps) {
         baseCurrency: ctx.household.settings.baseCurrency,
         rules,
       },
-      { provider: ai },
+      { provider: allowed ? ai : null },
     );
+    const capped =
+      ai !== null &&
+      !allowed &&
+      result.entry.kind !== 'error' &&
+      !isSimpleEntry(text, result.entry);
     const parseIds =
       result.calls.length > 0
         ? await ctx.session.llmCalls.record(ctx.household.id, result.calls)
@@ -296,7 +335,10 @@ export function createBot(deps: BotDeps) {
     const settings = await ctx.services.households.settings(ctx.household.id);
     const payload: DraftPayload = {
       ...payloadFrom(parsed, accounts, settings.defaultAccountId, occurredAt),
-      ai: draftAi(result, parsed, callIds, opts.transcript ?? null),
+      ai: {
+        ...draftAi(result, parsed, callIds, opts.transcript ?? null),
+        ...(capped ? { fallback: 'ai_cap' } : {}),
+      },
     };
     const draft = await ctx.session.drafts.create({
       householdId: ctx.household.id,
@@ -347,6 +389,7 @@ export function createBot(deps: BotDeps) {
     message: TgMessage,
   ): Promise<void> {
     if (!ai) return reply(ctx.chatId, T.VOICE_NO_AI);
+    if (!(await aiAllowed(ctx))) return reply(ctx.chatId, T.AI_CAPPED_VOICE);
     if (voice.duration > MAX_VOICE_SECONDS || (voice.file_size ?? 0) > MAX_VOICE_BYTES)
       return reply(ctx.chatId, T.VOICE_TOO_LONG);
     // «прийняв» одразу (SPEC: < 1,5 с), картка прийде редагуванням цього повідомлення
@@ -475,6 +518,7 @@ export function createBot(deps: BotDeps) {
       );
     else if (meta?.fallback === 'provider_error' || meta?.fallback === 'invalid_output')
       lines.push('ℹ️ AI зараз недоступний — розібрав за правилами, перевірте.');
+    else if (meta?.fallback === 'ai_cap') lines.push(T.AI_CAPPED_NOTE);
     if (lines.length > 0) lines.push('');
     if (d.kind === 'transfer') {
       lines.push(`🔁 Переказ · ${amount}`);
@@ -714,6 +758,7 @@ export function createBot(deps: BotDeps) {
     if (data.startsWith('acc:')) notice = await pickDefaultAccount(ctx, q, data.slice(4));
     else if (data.startsWith('hh:')) notice = await pickHousehold(ctx, q, data.slice(3));
     else if (data.startsWith('d:')) notice = await onDraftButton(ctx, data);
+    else if (data.startsWith('r:')) notice = await receipts.onButton(ctx, data);
     await telegram.answerCallbackQuery({
       callback_query_id: q.id,
       ...(notice ? { text: notice } : {}),
@@ -897,7 +942,7 @@ export function createBot(deps: BotDeps) {
         });
         resultId = tx.id;
         if (tx.type === 'expense')
-          budgetNote = await budgetWarning(ctx, tx.localDate, tx.categoryId);
+          budgetNote = await budgetWarning(ctx, tx.localDate, [tx.categoryId]);
       } else {
         const tr = await ctx.services.transfers.create({
           ...common,
@@ -986,10 +1031,14 @@ export function createBot(deps: BotDeps) {
       });
   }
 
+  /**
+   * Попередження бюджету в картці після збереження. Лише при перетині порогу (рішення фази 6):
+   * рівень, про який уже повідомили цього місяця, не повторюємо.
+   */
   async function budgetWarning(
     ctx: Ctx,
     date: LocalDate,
-    categoryId: string | null,
+    categoryIds: readonly (string | null)[],
   ): Promise<string | null> {
     const monthKey = householdMonthOf(date, ctx.household.settings.monthStartDay).key;
     const overview = await ctx.services.budgets.overview({
@@ -997,29 +1046,32 @@ export function createBot(deps: BotDeps) {
       monthKey,
     });
     const categories = await ctx.categories();
-    const parentId = categories.find((c) => c.id === categoryId)?.parentId ?? null;
+    const related = new Set<string>();
+    for (const id of categoryIds) {
+      if (!id) continue;
+      related.add(id);
+      const parentId = categories.find((c) => c.id === id)?.parentId;
+      if (parentId) related.add(parentId);
+    }
     const lines = [
       ...overview.categories.filter(
-        (l) =>
-          l.budget.categoryId !== null &&
-          (l.budget.categoryId === categoryId || l.budget.categoryId === parentId),
+        (l) => l.budget.categoryId !== null && related.has(l.budget.categoryId),
       ),
       ...(overview.total ? [overview.total] : []),
     ];
-    const hot = alertLines(lines);
-    if (hot.length === 0) return null;
-    // показали в картці → позначаємо алерт надісланим, щоб push не продублював
-    for (const l of hot) {
-      await ctx.session.alerts
-        .claim({
-          budgetId: l.budget.id,
-          month: monthStartOf(monthKey),
-          level: l.status === 'exceeded' ? 'exceeded' : 'warning',
-          localDate: ctx.today,
-        })
-        .catch(() => false);
+    // лише щойно перетнутий поріг; показали в картці → push цьому ж рівню вже не прийде
+    const fresh: typeof lines = [];
+    for (const l of alertLines(lines)) {
+      const isNew = await claimCrossing(
+        ctx.session.alerts,
+        l,
+        monthStartOf(monthKey),
+        ctx.today,
+      ).catch(() => false);
+      if (isNew) fresh.push(l);
     }
-    return hot.map(budgetAlertText).join('\n');
+    if (fresh.length === 0) return null;
+    return fresh.map(budgetAlertText).join('\n');
   }
 
   // ---------------------------------------------------------------- команди
@@ -1102,6 +1154,13 @@ export function createBot(deps: BotDeps) {
         const accounts = await ctx.accounts();
         const what = `переказ ${T.money(t.fromAmount)} (${accounts.find((a) => a.id === t.fromAccountId)?.name ?? '?'} → ${accounts.find((a) => a.id === t.toAccountId)?.name ?? '?'})`;
         await send(ctx.chatId, t.deletedAt ? `↩️ Скасовано: ${what}.` : `↩️ Відновлено: ${what}.`);
+        return;
+      }
+      if (undone.kind === 'receipt') {
+        const r = undone.receipt;
+        const restored = undone.transactions.some((t) => t.deletedAt === null);
+        const what = `чек${r.merchant ? ` ${r.merchant}` : ''}${r.total ? ` на ${T.money(r.total)}` : ''} (${String(undone.transactions.length)} ${undone.transactions.length === 1 ? 'запис' : 'записи'})`;
+        await send(ctx.chatId, restored ? `↩️ Відновлено: ${what}.` : `↩️ Скасовано: ${what}.`);
         return;
       }
       const t = undone.transaction;

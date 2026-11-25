@@ -8,6 +8,7 @@ import { createTransactionService } from './transactions.js';
 import { createTransferService } from './transfers.js';
 import { createBudgetService } from './budgets.js';
 import { createTelegramService } from './telegram.js';
+import { createReceiptService } from './receipts.js';
 
 export * from './errors.js';
 export * from './model.js';
@@ -57,8 +58,23 @@ export function createFinanceServices(repo: FinanceRepository, clock: () => Inst
     transfers: createTransferService(repo, clock),
     budgets: createBudgetService(repo, clock),
     telegram: createTelegramService(repo),
+    receipts: createReceiptService(repo),
   };
 }
 
 export type FinanceServices = ReturnType<typeof createFinanceServices>;
 export { createMemoryRepository } from './memory-repository.js';
+export {
+  MAX_RECEIPT_IMAGE_BYTES,
+  RECEIPT_MIME_TYPES,
+  type ReceiptGroup,
+  type ReceiptMimeType,
+  type ReceiptService,
+  createReceiptService,
+  itemAmounts,
+  receiptGroups,
+  receiptMismatch,
+  receiptSumOk,
+  receiptTolerance,
+  sha256Hex,
+} from './receipts.js';

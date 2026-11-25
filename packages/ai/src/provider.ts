@@ -3,7 +3,7 @@
  * Реалізації: OpenAI (`openai.ts`) і тестовий двійник (`fake.ts`).
  */
 
-export type AiPurpose = 'parse_entry' | 'transcribe';
+export type AiPurpose = 'parse_entry' | 'transcribe' | 'parse_receipt';
 
 export interface AiUsage {
   readonly inputTokens: number;
@@ -17,6 +17,14 @@ export interface JsonCompletionRequest {
   /** Назва і JSON Schema відповіді (structured output). */
   readonly schemaName: string;
   readonly schema: Readonly<Record<string, unknown>>;
+  /** Зображення (фото чека, фаза 6) — тоді провайдер бере vision-модель. */
+  readonly images?: readonly AiImage[];
+}
+
+export interface AiImage {
+  readonly data: Uint8Array;
+  /** image/jpeg, image/png, image/webp */
+  readonly mimeType: string;
 }
 
 export interface JsonCompletion {

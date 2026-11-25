@@ -6,6 +6,8 @@ import {
   NotFoundError,
   createFinanceServices,
   createMemoryRepository,
+  instantToISO,
+  now,
 } from '@crab/core';
 import { type DraftStore, createMemoryDraftStore } from './drafts.js';
 
@@ -24,7 +26,7 @@ export type AlertLevel = 'warning' | 'exceeded';
 
 /** Дедуплікація алертів бюджету (public.budget_alerts). */
 export interface AlertStore {
-  /** true — алерт новий (надіслати); false — уже був (рівень цього місяця або сьогодні). */
+  /** true — алерт новий (надіслати); false — цей рівень уже був цього бюджетного місяця. */
   claim(input: {
     budgetId: string;
     month: LocalDate;
@@ -48,6 +50,8 @@ export interface BudgetCheckJob {
   readonly householdId: string;
   readonly localDate: LocalDate;
   readonly attempts: number;
+  /** Часова зона household (тихі години); null — невідома. */
+  readonly timeZone: string | null;
 }
 
 export interface BudgetRecipient {
@@ -74,6 +78,8 @@ export interface BotBackend {
   claimBudgetJobs(limit: number): Promise<BudgetCheckJob[]>;
   /** error = null — успіх; інакше повтор пізніше. */
   finishJob(jobId: string, error: string | null): Promise<void>;
+  /** Відкласти задачу до моменту `until` (ISO) без витрати спроби — тихі години. */
+  deferJob(jobId: string, until: string): Promise<void>;
   /** Учасники household з Telegram і увімкненими алертами. */
   budgetRecipients(householdId: string): Promise<BudgetRecipient[]>;
 }
@@ -88,6 +94,8 @@ export function createMemoryBotBackend(
     userId?: string;
     fxRates?: Record<string, string>;
     clock?: () => InstantInput;
+    /** Часова зона в задачах черги (за замовчуванням Europe/Kyiv). */
+    jobTimeZone?: string | null;
   } = {},
 ) {
   const userId = options.userId ?? 'user-1';
@@ -98,6 +106,7 @@ export function createMemoryBotBackend(
     status: 'pending' | 'running' | 'done';
     attempts: number;
     error: string | null;
+    runAfter: string | null;
   }[] = [];
   const repo = createMemoryRepository({
     userId,
@@ -114,6 +123,7 @@ export function createMemoryBotBackend(
           status: 'pending',
           attempts: 0,
           error: null,
+          runAfter: null,
         });
     },
   });
@@ -142,6 +152,7 @@ export function createMemoryBotBackend(
         const ids = calls.map((c) => {
           const id = String(llmCalls.length + 1);
           llmCalls.push({ ...c, id, householdId, accepted: null, corrected: null });
+          repo.recordAiCost(householdId, c.costUsd);
           return id;
         });
         return Promise.resolve(ids);
@@ -153,11 +164,9 @@ export function createMemoryBotBackend(
     },
     alerts: {
       claim(a) {
-        const k1 = `${a.budgetId}|${a.month}|${a.level}`;
-        const k2 = `${a.budgetId}|${a.localDate}`;
-        if (alertKeys.has(k1) || alertKeys.has(k2)) return Promise.resolve(false);
-        alertKeys.add(k1);
-        alertKeys.add(k2);
+        const key = `${a.budgetId}|${a.month}|${a.level}`;
+        if (alertKeys.has(key)) return Promise.resolve(false);
+        alertKeys.add(key);
         alerts.push(a);
         return Promise.resolve(true);
       },
@@ -186,7 +195,10 @@ export function createMemoryBotBackend(
     resolveUser: (telegramUserId) => Promise.resolve(links.get(telegramUserId) ?? null),
     session: () => Promise.resolve(session),
     claimBudgetJobs(limit) {
-      const ready = jobs.filter((j) => j.status === 'pending').slice(0, limit);
+      const at = instantToISO((options.clock ?? now)());
+      const ready = jobs
+        .filter((j) => j.status === 'pending' && (j.runAfter === null || j.runAfter <= at))
+        .slice(0, limit);
       for (const j of ready) {
         j.status = 'running';
         j.attempts += 1;
@@ -197,6 +209,7 @@ export function createMemoryBotBackend(
           householdId: j.householdId,
           localDate: j.localDate,
           attempts: j.attempts,
+          timeZone: options.jobTimeZone === undefined ? 'Europe/Kyiv' : options.jobTimeZone,
         })),
       );
     },
@@ -205,6 +218,15 @@ export function createMemoryBotBackend(
       if (j) {
         j.status = error === null ? 'done' : 'pending';
         j.error = error;
+      }
+      return Promise.resolve();
+    },
+    deferJob(jobId, until) {
+      const j = jobs.find((x) => x.id === jobId);
+      if (j) {
+        j.status = 'pending';
+        j.attempts = Math.max(0, j.attempts - 1);
+        j.runAfter = until;
       }
       return Promise.resolve();
     },
