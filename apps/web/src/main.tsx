@@ -12,6 +12,7 @@ import { SupabaseAuthProvider } from './lib/auth';
 import { LiveUpdatesProvider } from './lib/live';
 import { ServicesProvider } from './lib/services';
 import { createAppQueryClient } from './lib/query-client';
+import { UserScopedQueryCache } from './lib/user-query-cache';
 import { createBrowserClient } from './lib/supabase';
 import './styles.css';
 import './ui.css';
@@ -20,9 +21,8 @@ const client = createBrowserClient();
 const services = createFinanceServices(createSupabaseFinanceRepository(client));
 const live = createSupabaseLiveUpdates(client);
 const advisor = createSupabaseAdvisorClient(client);
-const queryClient = createAppQueryClient({
-  persist: typeof localStorage === 'undefined' ? null : localStorage,
-});
+const storage = typeof localStorage === 'undefined' ? null : localStorage;
+const queryClient = createAppQueryClient({ persist: storage !== null });
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root not found');
@@ -33,13 +33,15 @@ createRoot(root).render(
         <ServicesProvider services={services}>
           <AdvisorProvider client={advisor}>
             <QueryClientProvider client={queryClient}>
-              <LiveUpdatesProvider live={live}>
-                <BrowserRouter>
-                  <ToastProvider>
-                    <App />
-                  </ToastProvider>
-                </BrowserRouter>
-              </LiveUpdatesProvider>
+              <UserScopedQueryCache storage={storage}>
+                <LiveUpdatesProvider live={live}>
+                  <BrowserRouter>
+                    <ToastProvider>
+                      <App />
+                    </ToastProvider>
+                  </BrowserRouter>
+                </LiveUpdatesProvider>
+              </UserScopedQueryCache>
             </QueryClientProvider>
           </AdvisorProvider>
         </ServicesProvider>

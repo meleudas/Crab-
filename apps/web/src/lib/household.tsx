@@ -1,16 +1,26 @@
 import { useState } from 'react';
 import type { Household } from '@crab/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from './auth';
 import { useServices } from './services';
 
 export const householdsKey = ['households'] as const;
 
+/** Список бюджетів — ключ із user id: кеш одного акаунта ніколи не підставиться іншому. */
 export function useHouseholds() {
   const services = useServices();
-  return useQuery({ queryKey: householdsKey, queryFn: () => services.households.list() });
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: [...householdsKey, user?.id ?? 'anon'],
+    queryFn: () => services.households.list(),
+    enabled: Boolean(user),
+  });
 }
 
-/** Поточний household (user_preferences.current_household_id, інакше перший активний). */
+/**
+ * Поточний household (user_preferences.current_household_id, інакше перший активний).
+ * Вибір завжди лише з членств поточного користувача (my_households) — чужий id сюди не потрапить.
+ */
 export function useCurrentHousehold(): { household: Household | null; isLoading: boolean } {
   const { data, isLoading } = useHouseholds();
   const active = (data ?? []).filter((h) => h.deletedAt === null);
