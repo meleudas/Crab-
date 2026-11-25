@@ -25,6 +25,8 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Web production bundle size
+        run: CRAB_ALLOW_MISSING_ENV=1 pnpm --filter @crab/web build
 
   edge:
     # Бот і веб-порадник як Supabase Edge Functions: збірка бандлів (esbuild) і smoke-тести у Deno.
