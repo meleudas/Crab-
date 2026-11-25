@@ -2,6 +2,7 @@ import { createFinanceServices, createMemoryRepository } from '@crab/core';
 import { describe, expect, it } from 'vitest';
 import type { AiCallRecord } from '../provider.js';
 import { createFakeAiProvider } from '../fake.js';
+import { extractUntrusted } from '../security.js';
 import { ADVISOR_DISABLED_TEXT, askAdvisor } from './session.js';
 import { scriptedAdvisorReply } from './scripted.js';
 
@@ -56,13 +57,16 @@ describe('askAdvisor', () => {
     expect(logged.length).toBe(3);
     await askAdvisor(deps, 'А в жовтні?');
     // друге питання бачить попередню розмову
+    const userText = (content: string | null | undefined) => {
+      const raw = content ?? '';
+      return extractUntrusted('question', raw) ?? extractUntrusted('history', raw) ?? raw;
+    };
     const second = provider.chats.find((c) =>
-      c.messages.some((m) => m.role === 'user' && m.content === 'А в жовтні?'),
+      c.messages.some((m) => m.role === 'user' && userText(m.content) === 'А в жовтні?'),
     );
-    expect(second?.messages.filter((m) => m.role === 'user').map((m) => m.content)).toEqual([
-      'Скільки витратили на кафе?',
-      'А в жовтні?',
-    ]);
+    expect(
+      second?.messages.filter((m) => m.role === 'user').map((m) => userText(m.content)),
+    ).toEqual(['Скільки витратили на кафе?', 'А в жовтні?']);
     expect((await services.advisor.history(household.id)).map((m) => m.role)).toEqual([
       'user',
       'assistant',

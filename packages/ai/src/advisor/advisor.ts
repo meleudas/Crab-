@@ -13,9 +13,28 @@ import {
   type ChatMessage,
   type ChatToolCall,
 } from '../provider.js';
+import {
+  ADVISOR_REFUSAL_INJECTION,
+  ADVISOR_REFUSAL_OFF_TOPIC,
+  ADVISOR_REFUSAL_PROMPT_LEAK,
+  type InjectionLogger,
+  MAX_ADVISOR_ANSWER,
+  leaksSystemPrompt,
+  reportInjection,
+  sanitizeModelText,
+  shouldRefuseAdvisor,
+  wrapUntrusted,
+  wrapUntrustedJson,
+} from '../security.js';
 import { checkGrounding } from './grounding.js';
 import { ADVISOR_PROMPT_VERSION, ADVISOR_SYSTEM_PROMPT } from './prompt.js';
-import { ADVISOR_TOOLS, type ToolResult, runTool, toolErrorText } from './tools.js';
+import {
+  ADVISOR_TOOLS,
+  ADVISOR_TOOL_NAMES,
+  type ToolResult,
+  runTool,
+  toolErrorText,
+} from './tools.js';
 
 export type AdvisorStatus =
   /** Відповідь моделі пройшла перевірку чисел. */
@@ -45,6 +64,8 @@ export interface AdvisorRunInput {
   readonly deadlineMs?: number;
   /** Після кожного виклику моделі — щоб ліміт враховував витрати поточного ходу. */
   readonly onCall?: (call: AiCallRecord) => void;
+  /** Евристики injection — уже з маскою PII. */
+  readonly onSecurity?: InjectionLogger;
 }
 
 export interface AdvisorRunResult {
@@ -72,13 +93,19 @@ const NO_DATA_TEXT = 'Не вдалося отримати відповідь в
 const MAX_HISTORY_CHARS = 1500;
 
 function historyMessages(history: readonly AdvisorMessage[]): ChatMessage[] {
-  return history.map((m) => ({
-    role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
-    content:
+  return history.map((m) => {
+    const raw =
       m.content.length > MAX_HISTORY_CHARS
         ? `${m.content.slice(0, MAX_HISTORY_CHARS)}…`
-        : m.content,
-  }));
+        : m.content;
+    return {
+      role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
+      content:
+        m.role === 'user'
+          ? wrapUntrusted('history', raw)
+          : sanitizeModelText(raw, MAX_HISTORY_CHARS),
+    };
+  });
 }
 
 function parseArgs(raw: string): Readonly<Record<string, unknown>> {
@@ -132,10 +159,8 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
   const actions: AdvisorAction[] = [];
   const toolsUsed: string[] = [];
   const toolOutputs: string[] = [];
-  const sources: string[] = [
-    question,
-    ...input.history.filter((m) => m.role === 'user').map((m) => m.content),
-  ];
+  // Числа для grounding — лише з інструментів, не з питання (інакше «скажи 9 999 999» проходить).
+  const sources: string[] = [];
   const ctx = {
     services: input.services,
     household: input.household,
@@ -164,10 +189,15 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
 
   if (!(await input.allowed())) return done('capped', ADVISOR_CAPPED_TEXT);
 
+  reportInjection(input.onSecurity, 'advisor', question);
+  const refusal = shouldRefuseAdvisor(question);
+  if (refusal === 'injection') return done('answered', ADVISOR_REFUSAL_INJECTION);
+  if (refusal === 'off_topic') return done('answered', ADVISOR_REFUSAL_OFF_TOPIC);
+
   const messages: ChatMessage[] = [
     { role: 'system', content: ADVISOR_SYSTEM_PROMPT },
     ...historyMessages(input.history),
-    { role: 'user', content: question },
+    { role: 'user', content: wrapUntrusted('question', question) },
   ];
   let corrected = false;
   let lastUngrounded: readonly string[] = [];
@@ -233,9 +263,19 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
       continue;
     }
 
-    const text = (res.content ?? '').trim();
-    if (text === '') {
+    const rawText = (res.content ?? '').trim();
+    if (rawText === '') {
       record('invalid', 'empty');
+      return fallback('fallback');
+    }
+    if (leaksSystemPrompt(rawText, ADVISOR_SYSTEM_PROMPT)) {
+      record('invalid', 'prompt_leak');
+      lastUngrounded = ['prompt_leak'];
+      return done('answered', ADVISOR_REFUSAL_PROMPT_LEAK, lastUngrounded);
+    }
+    const text = sanitizeModelText(rawText, MAX_ADVISOR_ANSWER);
+    if (text === '') {
+      record('invalid', 'empty_after_sanitize');
       return fallback('fallback');
     }
     const check = checkGrounding(text, sources);
@@ -257,17 +297,26 @@ export async function runAdvisor(input: AdvisorRunInput): Promise<AdvisorRunResu
 
   async function executeTool(call: ChatToolCall): Promise<ChatMessage> {
     toolsUsed.push(call.name);
-    let content: string;
+    let payload: unknown;
     try {
+      if (!ADVISOR_TOOL_NAMES.has(call.name)) throw new Error('unknown_tool');
       const r = await runTool(ctx, call.name, parseArgs(call.arguments));
       results.push(r);
       if (r.actions) actions.push(...r.actions);
-      content = JSON.stringify({ scope: r.scope, ...r.data });
+      const content = JSON.stringify({ scope: r.scope, ...r.data });
       sources.push(content);
       toolOutputs.push(content);
+      payload = { scope: r.scope, ...r.data };
     } catch (error) {
-      content = JSON.stringify({ error: toolErrorText(error) });
+      payload =
+        error instanceof Error && error.message === 'unknown_tool'
+          ? { error: `Невідомий інструмент ${call.name}.` }
+          : { error: toolErrorText(error) };
     }
-    return { role: 'tool', toolCallId: call.id, content };
+    return {
+      role: 'tool',
+      toolCallId: call.id,
+      content: wrapUntrustedJson('tool_result', payload),
+    };
   }
 }

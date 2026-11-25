@@ -1,4 +1,5 @@
 import { type AiProvider, digestComment } from '@crab/ai';
+import { onAiInjection } from './ai-security.js';
 import { type LocalDate, addDays, parseLocalDate, today as todayIn } from '@crab/core';
 import type { BotBackend, BotSession, QueueJob } from './backend.js';
 import { priceKeyboard, reminderKeyboard } from './planning-flow.js';
@@ -51,6 +52,7 @@ export function createPlanningJobs(deps: {
           const u = await session.services.households.aiUsage(householdId);
           return u.spentUsd < u.limitUsd;
         },
+        ...(deps.log ? { onSecurity: onAiInjection(deps.log) } : {}),
       });
       if (res.calls.length > 0) await session.llmCalls.record(householdId, res.calls);
       return res.comment;

@@ -12,6 +12,7 @@ import {
   receiptSumOk,
 } from '@crab/core';
 import { type AiCallRecord, type AiProvider, AiProviderError } from './provider.js';
+import { type InjectionLogger, reportInjection, sanitizeModelText } from './security.js';
 import {
   RECEIPT_PROMPT_VERSION,
   RECEIPT_SCHEMA,
@@ -179,7 +180,7 @@ export function validateReceipt(
 
   const items: ParsedReceiptItem[] = [];
   for (const it of raw.items) {
-    const name = it.name.replace(/\s+/g, ' ').trim().slice(0, 120);
+    const name = sanitizeModelText(it.name.replace(/\s+/g, ' ').trim(), 120);
     const amountMinor = decimalToMinor(it.amount, currency);
     if (!name || amountMinor === null || amountMinor === 0n) {
       review.add('items'); // нечитабельний рядок не вигадуємо — просимо перевірити
@@ -218,7 +219,9 @@ export function validateReceipt(
     review.add('date');
   }
 
-  const merchant = emptyToNull(raw.merchant?.replace(/\s+/g, ' ').trim().slice(0, 80));
+  const merchant = emptyToNull(
+    raw.merchant ? sanitizeModelText(raw.merchant.replace(/\s+/g, ' ').trim(), 80) : null,
+  );
   if (!merchant) review.add('merchant');
   const fiscal = emptyToNull(raw.fiscal_number?.replace(/\s+/g, '').slice(0, 40));
   return {
@@ -240,10 +243,11 @@ export function validateReceipt(
 export async function parseReceiptWithAi(
   image: { data: Uint8Array; mimeType: string },
   ctx: ReceiptContext,
-  deps: { provider: AiProvider; now?: () => number },
+  deps: { provider: AiProvider; now?: () => number; onSecurity?: InjectionLogger },
 ): Promise<ReceiptParseResult> {
   const clock = deps.now ?? Date.now;
   const calls: AiCallRecord[] = [];
+  for (const c of ctx.categories) reportInjection(deps.onSecurity, 'receipt', c.name);
   const { user, aliases } = buildReceiptPrompt(ctx);
   let reason: 'unavailable' | 'invalid' = 'unavailable';
   for (let attempt = 0; attempt < 2; attempt++) {

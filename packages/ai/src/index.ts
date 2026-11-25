@@ -140,3 +140,32 @@ export {
   gateProvider,
   withRetry,
 } from './retry.js';
+
+export { amountsFromWords } from './amount-words.js';
+export {
+  ADVISOR_REFUSAL_INJECTION,
+  ADVISOR_REFUSAL_OFF_TOPIC,
+  ADVISOR_REFUSAL_PROMPT_LEAK,
+  DATA_HANDLING_RULES,
+  MAX_ADVISOR_ANSWER,
+  MAX_ENTRY_TEXT,
+  UNTRUSTED_CLOSE,
+  UNTRUSTED_OPEN,
+  type InjectionLog,
+  type InjectionLogger,
+  type InjectionSignal,
+  type InjectionSurface,
+  type InjectionTag,
+  detectInjection,
+  extractUntrusted,
+  hasFinanceIntent,
+  leaksSystemPrompt,
+  parseWrappedJson,
+  reportInjection,
+  sanitizeModelText,
+  shouldRefuseAdvisor,
+  stripDelimiterTokens,
+  unwrapUntrusted,
+  wrapUntrusted,
+  wrapUntrustedJson,
+} from './security.js';

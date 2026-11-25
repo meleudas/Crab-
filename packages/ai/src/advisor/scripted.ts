@@ -1,4 +1,5 @@
 import type { ChatCompletion, ChatMessage, ChatRequest, ChatToolCall } from '../provider.js';
+import { extractUntrusted, parseWrappedJson } from '../security.js';
 
 /**
  * Скриптова «модель» для тестів, eval без ключа і веб-демо: за ключовими словами обирає
@@ -35,7 +36,10 @@ function originalQuestion(messages: readonly ChatMessage[]): string {
   // Питання — останнє user-повідомлення, що не є «Перевірка: …» (виправлення від runAdvisor).
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
-    if (m?.role === 'user' && !m.content.startsWith('Перевірка:')) return m.content;
+    if (m?.role !== 'user' || m.content.startsWith('Перевірка:')) continue;
+    return (
+      extractUntrusted('question', m.content) ?? extractUntrusted('history', m.content) ?? m.content
+    );
   }
   return '';
 }
@@ -45,7 +49,8 @@ function toolResults(messages: readonly ChatMessage[], after: number): Json[] {
   for (const m of messages.slice(after + 1)) {
     if (m.role !== 'tool') continue;
     try {
-      out.push(JSON.parse(m.content) as Json);
+      const v = parseWrappedJson(m.content);
+      if (v && typeof v === 'object' && !Array.isArray(v)) out.push(v as Json);
     } catch {
       /* ignore */
     }

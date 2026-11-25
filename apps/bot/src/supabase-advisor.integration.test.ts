@@ -5,7 +5,12 @@
  * Пропускається без SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY.
  */
 import { randomUUID } from 'node:crypto';
-import { type AdvisorTurn, createFakeAiProvider, scriptedAdvisorReply } from '@crab/ai';
+import {
+  type AdvisorTurn,
+  ADVISOR_PROMPT_VERSION,
+  createFakeAiProvider,
+  scriptedAdvisorReply,
+} from '@crab/ai';
 import { type FinanceServices, createFinanceServices } from '@crab/core';
 import { type CrabSupabaseClient, createSupabaseFinanceRepository } from '@crab/supabase';
 import { createClient } from '@supabase/supabase-js';
@@ -124,9 +129,9 @@ describe.skipIf(!enabled)('Фаза 9: веб-порадник (інтеграц
 
     const { data } = await member.client.from('llm_calls').select('purpose, prompt_version');
     expect(data?.filter((c) => c.purpose === 'advisor').length).toBe(3);
-    expect(data?.every((c) => c.purpose !== 'advisor' || c.prompt_version === 'advisor-v1')).toBe(
-      true,
-    );
+    expect(
+      data?.every((c) => c.purpose !== 'advisor' || c.prompt_version === ADVISOR_PROMPT_VERSION),
+    ).toBe(true);
   });
 
   it('пропозиція бюджету → нічого не змінено → підтвердження учасником (раз)', async () => {

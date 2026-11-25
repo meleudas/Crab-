@@ -319,7 +319,9 @@ function categoryLines(list: readonly CategoryTotal[]): { lines: string[]; data:
 
 // ---------------------------------------------------------------- виконання
 export async function runTool(ctx: ToolContext, name: string, args: Args): Promise<ToolResult> {
+  if (!ADVISOR_TOOL_NAMES.has(name)) throw new ToolInputError(`Невідомий інструмент ${name}.`);
   const { services, household } = ctx;
+  // household завжди з контексту (JWT / RLS), ніколи з аргументів моделі
   const hid = household.id;
   switch (name) {
     case 'get_reference': {

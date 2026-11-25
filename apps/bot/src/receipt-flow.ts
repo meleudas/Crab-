@@ -1,4 +1,5 @@
 import { type AiProvider, parseReceiptWithAi } from '@crab/ai';
+import { onAiInjection } from './ai-security.js';
 import {
   type Account,
   type Category,
@@ -297,7 +298,7 @@ export function createReceiptFlow(deps: ReceiptFlowDeps) {
         categories: await ctx.categories(),
         rules: await ctx.services.categories.rules(ctx.household.id),
       },
-      { provider: deps.ai },
+      { provider: deps.ai, onSecurity: onAiInjection(log) },
     );
     const callIds =
       parsed.calls.length > 0
