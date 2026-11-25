@@ -9,6 +9,7 @@ import { ToastProvider } from './components/Toast';
 import { I18nProvider } from './i18n';
 import { AdvisorProvider, createSupabaseAdvisorClient } from './lib/advisor';
 import { SupabaseAuthProvider } from './lib/auth';
+import { BankProvider, createSupabaseBankClient } from './lib/bank';
 import { LiveUpdatesProvider } from './lib/live';
 import { ServicesProvider } from './lib/services';
 import { createAppQueryClient } from './lib/query-client';
@@ -21,6 +22,7 @@ const client = createBrowserClient();
 const services = createFinanceServices(createSupabaseFinanceRepository(client));
 const live = createSupabaseLiveUpdates(client);
 const advisor = createSupabaseAdvisorClient(client);
+const bank = createSupabaseBankClient(client);
 const storage = typeof localStorage === 'undefined' ? null : localStorage;
 const queryClient = createAppQueryClient({ persist: storage !== null });
 
@@ -32,17 +34,19 @@ createRoot(root).render(
       <SupabaseAuthProvider client={client}>
         <ServicesProvider services={services}>
           <AdvisorProvider client={advisor}>
-            <QueryClientProvider client={queryClient}>
-              <UserScopedQueryCache storage={storage}>
-                <LiveUpdatesProvider live={live}>
-                  <BrowserRouter>
-                    <ToastProvider>
-                      <App />
-                    </ToastProvider>
-                  </BrowserRouter>
-                </LiveUpdatesProvider>
-              </UserScopedQueryCache>
-            </QueryClientProvider>
+            <BankProvider client={bank}>
+              <QueryClientProvider client={queryClient}>
+                <UserScopedQueryCache storage={storage}>
+                  <LiveUpdatesProvider live={live}>
+                    <BrowserRouter>
+                      <ToastProvider>
+                        <App />
+                      </ToastProvider>
+                    </BrowserRouter>
+                  </LiveUpdatesProvider>
+                </UserScopedQueryCache>
+              </QueryClientProvider>
+            </BankProvider>
           </AdvisorProvider>
         </ServicesProvider>
       </SupabaseAuthProvider>

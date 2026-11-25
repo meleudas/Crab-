@@ -53,6 +53,9 @@ jobs:
       - name: Deno smoke test підтвердження видалень (CORS, 401, /healthz)
         working-directory: supabase/functions/destructive-confirm
         run: deno test --allow-env --allow-net=esm.sh,cdn.jsdelivr.net smoke.test.ts
+      - name: Deno smoke test монобанку (healthz, GET вебхука → 200, 401 без JWT/секрету)
+        working-directory: supabase/functions/monobank
+        run: deno test --allow-env --allow-read smoke.test.ts
 
   db:
     # Міграції + pgTAP-тести (RLS «чужий користувач», ролі, констрейнти) на локальному Supabase,

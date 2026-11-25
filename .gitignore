@@ -11,4 +11,5 @@ supabase/.branches
 supabase/.temp
 supabase/functions/telegram-bot/bundle.js
 supabase/functions/advisor/bundle.js
+supabase/functions/monobank/bundle.js
 deno.lock

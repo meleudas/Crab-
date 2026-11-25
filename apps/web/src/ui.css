@@ -2382,3 +2382,50 @@ button.primary.danger:hover:not(:disabled) {
 .confirm-type-input {
   width: 100%;
 }
+
+/* ---------- Монобанк ---------- */
+#monobank h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bank-connection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.bank-connection:first-of-type {
+  border-top: 0;
+}
+.bank-connection .badge {
+  margin-left: 8px;
+}
+.badge.ok {
+  background: #e8f6ee;
+  color: #067647;
+}
+.bank-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bank-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 420px;
+}
+.bank-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bank-duplicates li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}

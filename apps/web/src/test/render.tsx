@@ -7,6 +7,7 @@ import {
 } from '@crab/core';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { createTestQueryClient } from '../lib/query-client';
 import { MemoryRouter } from 'react-router';
 import { App } from '../App';
@@ -14,6 +15,7 @@ import { ToastProvider } from '../components/Toast';
 import { I18nProvider } from '../i18n';
 import { type AdvisorClient, AdvisorProvider } from '../lib/advisor';
 import { StaticAuthProvider } from '../lib/auth';
+import { type BankClient, BankProvider } from '../lib/bank';
 import { LiveUpdatesProvider } from '../lib/live';
 import { ServicesProvider } from '../lib/services';
 
@@ -54,8 +56,11 @@ export function renderApp(
   path = '/transactions',
   live: LiveUpdates = createMemoryLiveUpdates(),
   advisor: AdvisorClient | null = null,
+  bank: BankClient | null = null,
 ) {
   const queryClient = createTestQueryClient();
+  const withBank = (node: ReactNode) =>
+    bank ? <BankProvider client={bank}>{node}</BankProvider> : node;
   return render(
     <I18nProvider>
       <StaticAuthProvider
@@ -68,15 +73,17 @@ export function renderApp(
       >
         <ServicesProvider services={services}>
           <AdvisorProvider client={advisor ?? unavailableAdvisor}>
-            <QueryClientProvider client={queryClient}>
-              <LiveUpdatesProvider live={live}>
-                <MemoryRouter initialEntries={[path]}>
-                  <ToastProvider>
-                    <App />
-                  </ToastProvider>
-                </MemoryRouter>
-              </LiveUpdatesProvider>
-            </QueryClientProvider>
+            {withBank(
+              <QueryClientProvider client={queryClient}>
+                <LiveUpdatesProvider live={live}>
+                  <MemoryRouter initialEntries={[path]}>
+                    <ToastProvider>
+                      <App />
+                    </ToastProvider>
+                  </MemoryRouter>
+                </LiveUpdatesProvider>
+              </QueryClientProvider>,
+            )}
           </AdvisorProvider>
         </ServicesProvider>
       </StaticAuthProvider>
