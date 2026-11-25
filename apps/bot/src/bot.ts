@@ -57,6 +57,7 @@ import type {
   TgUpdate,
   TgUser,
 } from './telegram.js';
+import { onAiInjection } from './ai-security.js';
 import { createAdvisorFlow } from './advisor-flow.js';
 import { createPlanningFlow } from './planning-flow.js';
 import { createReceiptFlow } from './receipt-flow.js';
@@ -378,7 +379,7 @@ export function createBot(deps: BotDeps) {
         baseCurrency: ctx.household.settings.baseCurrency,
         rules,
       },
-      { provider },
+      { provider, onSecurity: onAiInjection(log) },
     );
     const capped =
       ai !== null &&

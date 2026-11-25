@@ -1,4 +1,11 @@
 import { type AiCallRecord, type AiProvider, AiProviderError } from '../provider.js';
+import {
+  type InjectionLogger,
+  leaksSystemPrompt,
+  reportInjection,
+  sanitizeModelText,
+  wrapUntrusted,
+} from '../security.js';
 import { checkGrounding } from './grounding.js';
 import { DIGEST_COMMENT_PROMPT_VERSION, DIGEST_COMMENT_SYSTEM_PROMPT } from './prompt.js';
 
@@ -9,6 +16,7 @@ export interface DigestCommentInput {
   readonly digestText: string;
   readonly allowed: () => Promise<boolean>;
   readonly timer?: () => number;
+  readonly onSecurity?: InjectionLogger;
 }
 
 export interface DigestCommentResult {
@@ -27,6 +35,7 @@ export async function digestComment(input: DigestCommentInput): Promise<DigestCo
   const { provider } = input;
   if (!provider) return { comment: null, calls: [] };
   if (!(await input.allowed())) return { comment: null, calls: [] };
+  reportInjection(input.onSecurity, 'digest', input.digestText);
   const timer = input.timer ?? (() => Date.now());
   const started = timer();
   try {
@@ -34,11 +43,13 @@ export async function digestComment(input: DigestCommentInput): Promise<DigestCo
       purpose: 'digest_comment',
       messages: [
         { role: 'system', content: DIGEST_COMMENT_SYSTEM_PROMPT },
-        { role: 'user', content: input.digestText },
+        { role: 'user', content: wrapUntrusted('digest', input.digestText) },
       ],
       maxTokens: 200,
     });
-    const text = (res.content ?? '').replace(/\s+/g, ' ').trim();
+    const raw = (res.content ?? '').replace(/\s+/g, ' ').trim();
+    const leaked = raw !== '' && leaksSystemPrompt(raw, DIGEST_COMMENT_SYSTEM_PROMPT);
+    const text = leaked ? '' : sanitizeModelText(raw, MAX_LENGTH);
     const grounded = text !== '' && checkGrounding(text, [input.digestText]).ok;
     const ok = grounded && text.length <= MAX_LENGTH;
     const call: AiCallRecord = {
@@ -47,7 +58,15 @@ export async function digestComment(input: DigestCommentInput): Promise<DigestCo
       model: res.model,
       promptVersion: DIGEST_COMMENT_PROMPT_VERSION,
       status: ok ? 'ok' : 'invalid',
-      error: ok ? null : text === '' ? 'empty' : grounded ? 'too_long' : 'ungrounded',
+      error: ok
+        ? null
+        : leaked
+          ? 'prompt_leak'
+          : text === ''
+            ? 'empty'
+            : grounded
+              ? 'too_long'
+              : 'ungrounded',
       inputTokens: res.usage.inputTokens,
       outputTokens: res.usage.outputTokens,
       audioSeconds: null,

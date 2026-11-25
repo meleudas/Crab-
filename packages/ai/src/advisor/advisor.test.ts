@@ -3,6 +3,7 @@ import { AiProviderError } from '../provider.js';
 import { createFakeAiProvider } from '../fake.js';
 import { evaluateAdvisor } from '../eval/advisor.js';
 import { runAdvisor } from './advisor.js';
+import { ADVISOR_PROMPT_VERSION } from './prompt.js';
 import { createAdvisorDemo } from './demo.js';
 import { digestComment } from './digest-comment.js';
 import { checkGrounding, extractNumbers } from './grounding.js';
@@ -63,7 +64,7 @@ describe('runAdvisor', () => {
     );
     expect(res.calls).toHaveLength(2);
     expect(
-      res.calls.every((c) => c.purpose === 'advisor' && c.promptVersion === 'advisor-v1'),
+      res.calls.every((c) => c.purpose === 'advisor' && c.promptVersion === ADVISOR_PROMPT_VERSION),
     ).toBe(true);
     // модель отримує результати інструментів, а не SQL
     const toolMsg = provider.chats[1]?.messages.find((m) => m.role === 'tool');

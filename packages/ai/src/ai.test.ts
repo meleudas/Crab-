@@ -9,6 +9,7 @@ import { createFakeAiProvider } from './fake.js';
 import { audioFormat, createOpenRouterProvider, extractJsonText } from './openrouter.js';
 import { estimateAiCostUsd } from './pricing.js';
 import { AiProviderError, type JsonCompletionRequest } from './provider.js';
+import { extractUntrusted, UNTRUSTED_OPEN } from './security.js';
 import { transcribeVoice } from './voice.js';
 
 const fx = evalFixture();
@@ -62,8 +63,8 @@ const accName = (id: string | undefined) => fx.accounts.find((a) => a.id === id)
 /** «Ідеальна модель»: відповідає очікуванням eval-набору (перевіряє, що guardrails не псують правильне). */
 function oracle(set: readonly EvalPhrase[]) {
   return (req: JsonCompletionRequest) => {
-    const text = /message: (".*")$/m.exec(req.user)?.[1] ?? '""';
-    const p = set.find((x) => x.text === (JSON.parse(text) as string));
+    const text = extractUntrusted('message', req.user) ?? '';
+    const p = set.find((x) => x.text === text);
     if (!p) return answer(req, { kind: 'unknown' });
     return answer(req, {
       kind: p.kind,
@@ -190,7 +191,8 @@ describe('parseEntryWithAi', () => {
       }),
     ]);
     const req = provider.requests[0];
-    expect(req?.user).toContain('message: "мама подарувала 2000"');
+    expect(extractUntrusted('message', req?.user ?? '')).toBe('мама подарувала 2000');
+    expect(req?.user).toContain(UNTRUSTED_OPEN);
     expect(req?.user).not.toContain('cat:'); // реальні id не йдуть у модель
   });
 

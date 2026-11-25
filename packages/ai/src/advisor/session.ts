@@ -8,6 +8,7 @@ import {
   type InstantInput,
 } from '@crab/core';
 import type { AiCallRecord, AiProvider } from '../provider.js';
+import type { InjectionLogger } from '../security.js';
 import { type AdvisorStatus, runAdvisor } from './advisor.js';
 
 /** Один хід розмови, як його бачить UI (веб або Telegram). */
@@ -29,6 +30,7 @@ export interface AdvisorSessionDeps {
   readonly clock?: () => InstantInput;
   readonly timer?: () => number;
   readonly onError?: (message: string, error: unknown) => void;
+  readonly onSecurity?: InjectionLogger;
 }
 
 export const MAX_QUESTION_LENGTH = 1000;
@@ -84,6 +86,7 @@ export async function askAdvisor(deps: AdvisorSessionDeps, question: string): Pr
       Promise.resolve(usage === null || usage.spentUsd + spentThisTurn < usage.limitUsd),
     ...(deps.clock ? { clock: deps.clock } : {}),
     ...(deps.timer ? { timer: deps.timer } : {}),
+    ...(deps.onSecurity ? { onSecurity: deps.onSecurity } : {}),
     onCall: (call) => {
       spentThisTurn += call.costUsd;
     },

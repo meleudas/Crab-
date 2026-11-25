@@ -11,6 +11,7 @@ import {
   parseAmountText,
   parseEntryText,
 } from '@crab/core';
+import { amountsFromWords } from './amount-words.js';
 import {
   ENTRY_PROMPT_VERSION,
   ENTRY_SCHEMA,
@@ -20,6 +21,12 @@ import {
   buildEntryPrompt,
 } from './entry-prompt.js';
 import { type AiCallRecord, type AiProvider, AiProviderError } from './provider.js';
+import {
+  MAX_ENTRY_TEXT,
+  type InjectionLogger,
+  reportInjection,
+  sanitizeModelText,
+} from './security.js';
 
 export interface AiEntryContext extends EntryContext {
   readonly baseCurrency: CurrencyCode;
@@ -115,8 +122,8 @@ export function validateAiOutput(
       accountId: acc(o.account_id),
       fromAccountId: acc(o.from_account_id),
       toAccountId: acc(o.to_account_id),
-      merchant: str(o.merchant, 80),
-      note: str(o.note, 500),
+      merchant: sanitizeModelText(str(o.merchant, 80) ?? '', 80) || null,
+      note: sanitizeModelText(str(o.note, 500) ?? '', 500) || null,
       confidence,
     },
   };
@@ -133,8 +140,8 @@ function normDecimal(s: string): string {
 const NUMBER_RE =
   /(\d+(?:[  ]\d{3})*(?:[.,]\d+)?)\s?(к|k|тис\.?|тисяч[іи]?|тыс\.?|тысяч[иа]?)?(?!\p{L})/giu;
 
-/** Усі суми, які реально є в тексті (з урахуванням «1к» і неоднозначних «1,250»). */
-export function amountsInText(text: string): Set<string> {
+/** Суми, записані цифрами (з урахуванням «1к» і неоднозначних «1,250»). */
+export function digitAmountsInText(text: string): Set<string> {
   const out = new Set<string>();
   for (const m of text.matchAll(NUMBER_RE)) {
     const num = (m[1] ?? '').replace(/[  ]/g, ' ');
@@ -143,6 +150,13 @@ export function amountsInText(text: string): Set<string> {
     if (parsed.kind === 'exact') out.add(normDecimal(parsed.value));
     else for (const o of parsed.options) out.add(normDecimal(o));
   }
+  return out;
+}
+
+/** Усі суми, які реально є в тексті: цифри й слова («сто», «дві тисячі»). */
+export function amountsInText(text: string): Set<string> {
+  const out = digitAmountsInText(text);
+  for (const w of amountsFromWords(text)) out.add(normDecimal(w));
   return out;
 }
 
@@ -207,13 +221,11 @@ function combine(
     amount = rules.amount; // «1,250» — завжди перепитуємо (рішення 22)
   } else if (ai.amount !== null && amountsInText(text).has(normDecimal(ai.amount))) {
     amount = { kind: 'exact', value: normDecimal(ai.amount) };
+    // сума лише словами («сто гривень») — просимо перевірити картку
+    if (!digitAmountsInText(text).has(normDecimal(ai.amount))) review.push('amount');
   } else if (rules.kind !== 'error') {
     amount = rules.amount; // модель «придумала» суму — беремо з тексту
     if (ai.amount !== null) review.push('amount');
-    confidence = Math.min(confidence, 0.5);
-  } else if (ai.amount !== null && !/\d/.test(text)) {
-    amount = { kind: 'exact', value: normDecimal(ai.amount) }; // «кава сто гривень»
-    review.push('amount');
     confidence = Math.min(confidence, 0.5);
   } else {
     return null;
@@ -278,10 +290,14 @@ function combine(
 export async function parseEntryWithAi(
   text: string,
   ctx: AiEntryContext,
-  deps: { provider: AiProvider | null; now?: () => number },
+  deps: { provider: AiProvider | null; now?: () => number; onSecurity?: InjectionLogger },
 ): Promise<AiEntryResult> {
   const clock = deps.now ?? Date.now;
-  const rules = parseEntryText(text, ctx);
+  const input = text.length > MAX_ENTRY_TEXT ? text.slice(0, MAX_ENTRY_TEXT) : text;
+  reportInjection(deps.onSecurity, 'entry', input);
+  for (const name of [...ctx.accounts.map((a) => a.name), ...ctx.categories.map((c) => c.name)])
+    reportInjection(deps.onSecurity, 'entry', name);
+  const rules = parseEntryText(input, ctx);
   const calls: AiCallRecord[] = [];
   const rulesSource = rules.kind === 'transaction' && rules.categoryId ? 'keywords' : null;
   const viaRules = (fallback: NonNullable<AiEntryResult['fallback']>): AiEntryResult => {
@@ -298,11 +314,11 @@ export async function parseEntryWithAi(
   };
 
   if (!deps.provider) return viaRules('no_provider');
-  if (rules.kind !== 'error' && isSimpleEntry(text, rules)) return viaRules('simple');
+  if (rules.kind !== 'error' && isSimpleEntry(input, rules)) return viaRules('simple');
 
   const provider = deps.provider;
   const { user, aliases } = buildEntryPrompt({
-    text,
+    text: input,
     today: ctx.today,
     baseCurrency: ctx.baseCurrency,
     accounts: ctx.accounts,
@@ -342,7 +358,7 @@ export async function parseEntryWithAi(
       }
       const ai = checked.value;
       if (ai.kind === 'unknown' && rules.kind !== 'error') return viaRules('ai_unsure');
-      const combined = ai.kind === 'unknown' ? null : combine(ctx, text, rules, ai);
+      const combined = ai.kind === 'unknown' ? null : combine(ctx, input, rules, ai);
       if (!combined) {
         if (rules.kind !== 'error') return viaRules('ai_unsure');
         return { ...viaRules('ai_unsure'), parser: 'ai', confidence: ai.confidence };

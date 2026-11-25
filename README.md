@@ -20,6 +20,7 @@ supabase/
   functions/      # Edge Functions: telegram-bot (бандл бота) і advisor (веб-порадник), docs/BOT.md
   tests/database/ # pgTAP-тести БД (RLS «чужий користувач», ролі, констрейнти)
 docs/SPEC.md      # ТЗ
+docs/SECURITY.md  # модель загроз AI (prompt injection)
 docs/DATA_MODEL.md # схема і модель доступу
 ```
 

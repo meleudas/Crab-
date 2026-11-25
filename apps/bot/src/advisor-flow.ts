@@ -1,4 +1,5 @@
 import { type AiProvider, askAdvisor } from '@crab/ai';
+import { onAiInjection } from './ai-security.js';
 import {
   ConflictError,
   type InstantInput,
@@ -80,6 +81,7 @@ export function createAdvisorFlow(deps: AdvisorFlowDeps) {
         onError: (m, e) => {
           log.error(m, e);
         },
+        onSecurity: onAiInjection(log),
         ...(deps.clock ? { clock: deps.clock } : {}),
       },
       q,

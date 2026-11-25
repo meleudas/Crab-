@@ -7,6 +7,7 @@ import { type CrabSupabaseClient, createSupabaseFinanceRepository } from '@crab/
 import { createClient } from '@supabase/supabase-js';
 import { type Env, MissingEnvError, aiFromEnv } from './ai-env.js';
 import { type HealthCheck, healthResponse } from './health.js';
+import { onAiInjection } from './ai-security.js';
 import { type Logger, correlationId, createLogger, loggerFromEnv } from './observability.js';
 import { createSupabaseLlmCallStore } from './supabase-backend.js';
 
@@ -151,6 +152,7 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
           onError: (m, e) => {
             log.error(m, e);
           },
+          onSecurity: onAiInjection(log),
         },
         question,
       );
