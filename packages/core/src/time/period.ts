@@ -6,7 +6,8 @@ import { DEFAULT_TIME_ZONE } from './timezone.js';
 /**
  * Бюджетний місяць household. Може починатися не 1-го числа (наприклад, з дня зарплати).
  * `start` включно, `end` — НЕ включно (напіввідкритий інтервал).
- * `key` (`YYYY-MM`) — місяць, у якому період ПОЧИНАЄТЬСЯ.
+ * `key` (`YYYY-MM`) — місяць, у якому період ЗАКІНЧУЄТЬСЯ (місяць останнього дня періоду):
+ * 25.10–24.11 → `2026-11` («листопадовий бюджет»). Для старту з 1-го числа це просто календарний місяць.
  */
 export interface HouseholdMonth {
   readonly key: string;
@@ -34,8 +35,9 @@ function periodStartingIn(year: number, month: number, startDay: number): Househ
     `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01` as LocalDate,
   ).with({ day: startDay });
   const end = start.add({ months: 1 });
+  const lastDay = end.subtract({ days: 1 });
   return Object.freeze({
-    key: `${String(start.year).padStart(4, '0')}-${String(start.month).padStart(2, '0')}`,
+    key: `${String(lastDay.year).padStart(4, '0')}-${String(lastDay.month).padStart(2, '0')}`,
     start: start.toString() as LocalDate,
     end: end.toString() as LocalDate,
   });
@@ -50,14 +52,20 @@ export function householdMonthOf(date: LocalDate, monthStartDay = 1): HouseholdM
   return periodStartingIn(prev.year, prev.month, startDay);
 }
 
-/** Бюджетний місяць за ключем `YYYY-MM` (місяць початку періоду). */
+/** Бюджетний місяць за ключем `YYYY-MM` (місяць, у якому період закінчується). */
 export function householdMonthByKey(key: string, monthStartDay = 1): HouseholdMonth {
   const match = /^(\d{4})-(\d{2})$/.exec(key);
   const month = Number(match?.[2]);
   if (!match || month < 1 || month > 12) {
     throw new DomainError('INVALID_MONTH_KEY', `Invalid month key (expected YYYY-MM): ${key}`);
   }
-  return periodStartingIn(Number(match[1]), month, assertMonthStartDay(monthStartDay));
+  const startDay = assertMonthStartDay(monthStartDay);
+  const year = Number(match[1]);
+  if (startDay === 1) return periodStartingIn(year, month, startDay);
+  // Період, що закінчується в місяці `key`, починається в попередньому місяці.
+  return month === 1
+    ? periodStartingIn(year - 1, 12, startDay)
+    : periodStartingIn(year, month - 1, startDay);
 }
 
 export function nextHouseholdMonth(period: HouseholdMonth, monthStartDay = 1): HouseholdMonth {
