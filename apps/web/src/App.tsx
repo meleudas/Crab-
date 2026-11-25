@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router';
 import { Layout } from './components/Layout';
 import { useI18n } from './i18n';
@@ -14,6 +15,11 @@ import { RecurringPage } from './pages/RecurringPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { TransfersPage } from './pages/TransfersPage';
+
+// Recharts — окремим чанком: решта застосунку не чекає на бібліотеку графіків.
+const AnalyticsPage = lazy(() =>
+  import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
+);
 
 function Loading() {
   const { t } = useI18n();
@@ -45,6 +51,14 @@ export function App() {
       <Route path="/invite/:token" element={<InviteRoute />} />
       <Route path="/households/new" element={<OnboardingPage />} />
       <Route element={<RequireHousehold />}>
+        <Route
+          path="/analytics"
+          element={
+            <Suspense fallback={<Loading />}>
+              <AnalyticsPage />
+            </Suspense>
+          }
+        />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/transfers" element={<TransfersPage />} />
         <Route path="/accounts" element={<AccountsPage />} />

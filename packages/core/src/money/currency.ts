@@ -8,6 +8,7 @@ const CURRENCY_TABLE = {
   UAH: { code: 'UAH', minorUnits: 2, symbol: '₴', ukSuffix: 'грн' },
   USD: { code: 'USD', minorUnits: 2, symbol: '$', ukSuffix: '$' },
   EUR: { code: 'EUR', minorUnits: 2, symbol: '€', ukSuffix: '€' },
+  PLN: { code: 'PLN', minorUnits: 2, symbol: 'zł', ukSuffix: 'zł' },
 } as const;
 
 export type CurrencyCode = keyof typeof CURRENCY_TABLE;

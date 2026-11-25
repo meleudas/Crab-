@@ -1567,6 +1567,52 @@ export type Database = {
           spent_usd: number;
         }[];
       };
+      analytics_currencies: {
+        Args: { p_household_id: string };
+        Returns: {
+          code: string;
+        }[];
+      };
+      analytics_merchants: {
+        Args: {
+          p_account_id?: string;
+          p_category_ids?: string[];
+          p_currency?: string;
+          p_from: string;
+          p_household_id: string;
+          p_is_shared?: boolean;
+          p_limit?: number;
+          p_to: string;
+          p_user_id?: string;
+        };
+        Returns: {
+          merchant: string;
+          missing_count: number;
+          total_minor: number;
+          tx_count: number;
+        }[];
+      };
+      analytics_totals: {
+        Args: {
+          p_account_id?: string;
+          p_bucket?: string;
+          p_category_ids?: string[];
+          p_currency?: string;
+          p_from: string;
+          p_household_id: string;
+          p_is_shared?: boolean;
+          p_to: string;
+          p_user_id?: string;
+        };
+        Returns: {
+          bucket: string;
+          category_id: string;
+          missing_count: number;
+          total_minor: number;
+          tx_count: number;
+          type: Database['public']['Enums']['transaction_type'];
+        }[];
+      };
       bot_budget_recipients: {
         Args: { p_household_id: string };
         Returns: {
@@ -1980,6 +2026,16 @@ export type Database = {
           notify_digest_telegram: boolean;
           notify_recurring_telegram: boolean;
           role: Database['public']['Enums']['household_role'];
+        }[];
+      };
+      net_worth_series: {
+        Args: { p_currency?: string; p_dates: string[]; p_household_id: string };
+        Returns: {
+          account_id: string;
+          balance_minor: number;
+          currency: string;
+          on_date: string;
+          value_minor: number;
         }[];
       };
       period_summary: {

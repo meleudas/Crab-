@@ -897,3 +897,101 @@ p.field-error {
   flex-direction: column;
   gap: 16px;
 }
+
+/* Фаза 8: аналітика */
+.analytics .analytics-filters {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 860px) {
+  .analytics .analytics-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.export-buttons {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.warning-banner {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #fff7e6;
+  border: 1px solid #f3d19e;
+  color: #7a4b00;
+}
+.deltas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: baseline;
+}
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+@media (max-width: 960px) {
+  .chart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.chart-card h2 {
+  margin-bottom: 2px;
+}
+.chart-hint {
+  margin: 0 0 8px;
+}
+.chart-box {
+  min-height: 260px;
+}
+.chart-data {
+  margin-top: 8px;
+}
+.chart-data summary {
+  cursor: pointer;
+}
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin-top: 8px;
+}
+table.data th,
+table.data td {
+  text-align: left;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--line);
+}
+table.data td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.live-dot {
+  font-size: 0.8rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--muted);
+  background: var(--bg);
+}
+.live-dot.live {
+  color: var(--income);
+  background: #e7f6ee;
+}
+.live-dot.offline {
+  color: var(--danger);
+}
+@media (max-width: 1480px) {
+  /* 10 вкладок + індикатор «наживо»: email у шапці ховаємо, щоб не обрізалась кнопка «Вийти» */
+  .topbar-right .muted.small {
+    display: none;
+  }
+  .tabs a {
+    padding: 8px 8px;
+  }
+  .topbar {
+    flex-wrap: wrap;
+  }
+}

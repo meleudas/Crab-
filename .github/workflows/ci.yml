@@ -59,7 +59,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Start Supabase (DB + Auth + REST + Storage)
-        run: pnpm exec supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,realtime
+        run: pnpm exec supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit
       - name: pgTAP tests
         run: pnpm exec supabase test db
       - name: Adapter + bot integration tests (supabase-js → RLS/RPC, фейковий Telegram)

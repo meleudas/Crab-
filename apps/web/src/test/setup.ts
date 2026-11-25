@@ -5,3 +5,19 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
 });
+
+// Recharts (ResponsiveContainer) потребує ResizeObserver, якого немає в jsdom.
+if (!('ResizeObserver' in globalThis)) {
+  class ResizeObserverStub {
+    observe(): void {
+      /* jsdom: розміри не змінюються */
+    }
+    unobserve(): void {
+      /* — */
+    }
+    disconnect(): void {
+      /* — */
+    }
+  }
+  Object.assign(globalThis, { ResizeObserver: ResizeObserverStub });
+}
