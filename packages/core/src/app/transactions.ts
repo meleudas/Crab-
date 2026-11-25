@@ -1,14 +1,7 @@
-import { createFxRateSnapshot, InvalidFxRateError } from '../money/fx.js';
-import { type Money, isPositive } from '../money/money.js';
-import { MoneyParseError, parseMoney } from '../money/parse.js';
-import { type InstantInput, instantToISO, now, toInstant } from '../time/instant.js';
-import {
-  type LocalDate,
-  instantAtLocalTime,
-  localDateOf,
-  parseLocalDate,
-} from '../time/local-date.js';
-import { type HouseholdMonth, householdMonthByKey, householdMonthOf } from '../time/period.js';
+import type { Money } from '../money/money.js';
+import { type InstantInput, now } from '../time/instant.js';
+import type { LocalDate } from '../time/local-date.js';
+import { type HouseholdMonth, previousHouseholdMonth } from '../time/period.js';
 import { categoryWithDescendants } from './categories.js';
 import { NotFoundError, ValidationError } from './errors.js';
 import type {
@@ -20,7 +13,21 @@ import type {
   TransactionType,
 } from './model.js';
 import type { FinanceRepository, TransactionFilter, TransactionPatchRecord } from './ports.js';
-import { type PeriodSummary, summarizePeriod } from './summary.js';
+import {
+  type PeriodQuery,
+  cleanText,
+  findActiveAccount,
+  parsePositiveAmount,
+  resolvePeriod,
+  resolveWhen,
+  validateRate,
+} from './shared.js';
+import {
+  type PeriodComparison,
+  type PeriodSummary,
+  comparePeriods,
+  summarizePeriod,
+} from './summary.js';
 
 export interface TransactionInput {
   householdId: string;
@@ -64,75 +71,6 @@ export interface TransactionListQuery {
 const MAX_MERCHANT = 200;
 const MAX_NOTE = 500;
 
-function cleanText(value: string | null | undefined, field: string, max: number): string | null {
-  if (value === undefined || value === null) return null;
-  const v = value.trim().replace(/\s+/g, ' ');
-  if (v.length > max) throw new ValidationError(field, 'too_long');
-  return v === '' ? null : v;
-}
-
-function parseAmount(amount: Money | string, account: Account): Money {
-  let m: Money;
-  if (typeof amount === 'string') {
-    try {
-      m = parseMoney(amount, { defaultCurrency: account.currency });
-    } catch (error) {
-      if (error instanceof MoneyParseError)
-        throw new ValidationError('amount', error.reason.toLowerCase());
-      throw error;
-    }
-  } else {
-    m = amount;
-  }
-  if (m.currency !== account.currency) throw new ValidationError('amount', 'currency_mismatch');
-  if (!isPositive(m)) throw new ValidationError('amount', 'not_positive');
-  return m;
-}
-
-function validateRate(rate: string, account: Account, household: Household): string {
-  try {
-    return createFxRateSnapshot({
-      base: account.currency,
-      quote: household.settings.baseCurrency,
-      rate,
-      asOf: 'manual',
-    }).rate;
-  } catch (error) {
-    if (error instanceof InvalidFxRateError) throw new ValidationError('fxRate', 'invalid');
-    throw error;
-  }
-}
-
-function resolveWhen(
-  input: { occurredAt?: InstantInput; localDate?: LocalDate | string },
-  household: Household,
-  at: InstantInput,
-): { occurredAt: string; localDate: LocalDate } {
-  const tz = household.settings.timeZone;
-  if (input.occurredAt !== undefined) {
-    let instant;
-    try {
-      instant = toInstant(input.occurredAt);
-    } catch {
-      throw new ValidationError('occurredAt', 'invalid');
-    }
-    return { occurredAt: instant.toString(), localDate: localDateOf(instant, tz) };
-  }
-  const today = localDateOf(at, tz);
-  if (input.localDate === undefined) return { occurredAt: instantToISO(at), localDate: today };
-  let date: LocalDate;
-  try {
-    date = parseLocalDate(input.localDate);
-  } catch {
-    throw new ValidationError('localDate', 'invalid');
-  }
-  return {
-    occurredAt:
-      date === today ? instantToISO(at) : instantAtLocalTime(date, '12:00', tz).toString(),
-    localDate: date,
-  };
-}
-
 function checkCategory(
   categories: readonly Category[],
   categoryId: string,
@@ -159,35 +97,11 @@ export function createTransactionService(repo: FinanceRepository, clock: () => I
     return { household, accounts, categories };
   }
 
-  function findAccount(accounts: readonly Account[], id: string): Account {
-    const account = accounts.find((a) => a.id === id);
-    if (!account || account.archived) throw new ValidationError('accountId', 'not_found');
-    return account;
-  }
-
-  function periodOf(
-    household: Household,
-    query: { monthKey?: string; from?: LocalDate; to?: LocalDate },
-  ): {
-    from: LocalDate;
-    to: LocalDate;
-    month: HouseholdMonth | null;
-  } {
-    if (query.from !== undefined && query.to !== undefined) {
-      if (query.from >= query.to) throw new ValidationError('to', 'before_from');
-      return { from: query.from, to: query.to, month: null };
-    }
-    const startDay = household.settings.monthStartDay;
-    let month: HouseholdMonth;
-    try {
-      month = query.monthKey
-        ? householdMonthByKey(query.monthKey, startDay)
-        : householdMonthOf(localDateOf(clock(), household.settings.timeZone), startDay);
-    } catch {
-      throw new ValidationError('monthKey', 'invalid');
-    }
-    return { from: month.start, to: month.end, month };
-  }
+  const findAccount = (accounts: readonly Account[], id: string) => findActiveAccount(accounts, id);
+  const periodOf = (household: Household, query: PeriodQuery) =>
+    resolvePeriod(household, query, clock());
+  const parseAmount = (amount: Money | string, account: Account) =>
+    parsePositiveAmount(amount, account.currency);
 
   return {
     async create(input: TransactionInput): Promise<Transaction> {
@@ -198,7 +112,7 @@ export function createTransactionService(repo: FinanceRepository, clock: () => I
       const when = resolveWhen(input, household, clock());
       const fxRate =
         input.fxRate && account.currency !== household.settings.baseCurrency
-          ? validateRate(input.fxRate, account, household)
+          ? validateRate(input.fxRate, account.currency, household.settings.baseCurrency)
           : null;
       return repo.createTransaction({
         householdId: household.id,
@@ -250,7 +164,11 @@ export function createTransactionService(repo: FinanceRepository, clock: () => I
       if (input.note !== undefined) patch.note = cleanText(input.note, 'note', MAX_NOTE);
       if (input.isShared !== undefined) patch.isShared = input.isShared;
       if (input.fxRate && account.currency !== household.settings.baseCurrency) {
-        patch.fxRate = validateRate(input.fxRate, account, household);
+        patch.fxRate = validateRate(
+          input.fxRate,
+          account.currency,
+          household.settings.baseCurrency,
+        );
       }
       return repo.updateTransaction(transactionId, patch);
     },
@@ -298,6 +216,48 @@ export function createTransactionService(repo: FinanceRepository, clock: () => I
         to: period.to,
         ...summarizePeriod(rows, categories, household.settings.baseCurrency),
       };
+    },
+
+    /**
+     * Порівняння бюджетного місяця з попереднім: доходи, витрати, різниця і витрати
+     * за категоріями (обидва зведення рахує БД).
+     */
+    async compare(
+      query: Omit<TransactionListQuery, 'categoryId' | 'type' | 'from' | 'to'>,
+    ): Promise<
+      PeriodComparison & {
+        month: HouseholdMonth;
+        previousMonth: HouseholdMonth;
+        current: PeriodSummary;
+        previous: PeriodSummary;
+      }
+    > {
+      const { household, categories } = await context(query.householdId);
+      const { month } = periodOf(household, query.monthKey ? { monthKey: query.monthKey } : {});
+      if (!month) throw new ValidationError('monthKey', 'invalid');
+      const previousMonth = previousHouseholdMonth(month, household.settings.monthStartDay);
+      const extra = {
+        ...(query.accountId ? { accountId: query.accountId } : {}),
+        ...(query.isShared !== undefined ? { isShared: query.isShared } : {}),
+      };
+      const [curRows, prevRows] = await Promise.all([
+        repo.periodTotals({
+          householdId: household.id,
+          from: month.start,
+          to: month.end,
+          ...extra,
+        }),
+        repo.periodTotals({
+          householdId: household.id,
+          from: previousMonth.start,
+          to: previousMonth.end,
+          ...extra,
+        }),
+      ]);
+      const base = household.settings.baseCurrency;
+      const current = summarizePeriod(curRows, categories, base);
+      const previous = summarizePeriod(prevRows, categories, base);
+      return { month, previousMonth, current, previous, ...comparePeriods(current, previous) };
     },
   };
 }

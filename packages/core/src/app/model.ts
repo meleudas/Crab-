@@ -85,3 +85,63 @@ export interface PeriodTotalRow {
   readonly totalMinor: bigint;
   readonly count: number;
 }
+
+export type FxRateSource = 'nbu' | 'manual';
+
+/** Курс, яким оцінено рахунок у базовій валюті (null-поля — для базової валюти). */
+export interface ValuationRate {
+  /** Десятковий рядок: скільки базової валюти за 1 одиницю валюти рахунку. */
+  readonly rate: string;
+  readonly source: FxRateSource;
+  readonly date: LocalDate;
+}
+
+export interface AccountValuation extends AccountWithBalance {
+  /** Баланс у базовій валюті household; null — немає курсу. */
+  readonly baseBalance: Money | null;
+  readonly valuationRate: ValuationRate | null;
+}
+
+export interface Transfer {
+  readonly id: string;
+  readonly householdId: string;
+  readonly fromAccountId: string;
+  readonly toAccountId: string;
+  readonly fromAmount: Money;
+  readonly toAmount: Money;
+  /** «to за 1 from»; null — та сама валюта. */
+  readonly fxRate: string | null;
+  readonly fxRateSource: FxRateSource | null;
+  readonly occurredAt: string;
+  readonly localDate: LocalDate;
+  readonly note: string | null;
+  readonly userId: string;
+  readonly source: TransactionSource;
+  readonly deletedAt: string | null;
+}
+
+export type BudgetState = 'ok' | 'warning' | 'exceeded';
+
+export interface Budget {
+  readonly id: string;
+  readonly householdId: string;
+  /** null — загальний бюджет на всі витрати. */
+  readonly categoryId: string | null;
+  /** Ліміт на бюджетний місяць у базовій валюті household. */
+  readonly limit: Money;
+  /** Поріг попередження, % (1–100). */
+  readonly warnPct: number;
+}
+
+/** Рядок `budget_status`: витрачене рахує БД. */
+export interface BudgetStatusRow {
+  readonly budgetId: string;
+  readonly categoryId: string | null;
+  readonly limitMinor: bigint;
+  readonly warnPct: number;
+  readonly spentMinor: bigint;
+  readonly remainingMinor: bigint;
+  /** Відсоток використання (для показу), напр. 88.7. */
+  readonly usedPct: number;
+  readonly status: BudgetState;
+}

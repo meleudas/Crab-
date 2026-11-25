@@ -4,11 +4,13 @@ import { useI18n } from './i18n';
 import { useAuth } from './lib/auth';
 import { useCurrentHousehold } from './lib/household';
 import { AccountsPage } from './pages/AccountsPage';
+import { BudgetsPage } from './pages/BudgetsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { LoginPage } from './pages/LoginPage';
 import { InvitePage, OnboardingPage } from './pages/OnboardingPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TransactionsPage } from './pages/TransactionsPage';
+import { TransfersPage } from './pages/TransfersPage';
 
 function Loading() {
   const { t } = useI18n();
@@ -41,7 +43,9 @@ export function App() {
       <Route path="/households/new" element={<OnboardingPage />} />
       <Route element={<RequireHousehold />}>
         <Route path="/transactions" element={<TransactionsPage />} />
+        <Route path="/transfers" element={<TransfersPage />} />
         <Route path="/accounts" element={<AccountsPage />} />
+        <Route path="/budgets" element={<BudgetsPage />} />
         <Route path="/categories" element={<CategoriesPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/transactions" replace />} />

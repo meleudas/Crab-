@@ -107,3 +107,66 @@ export function summarizePeriod(
     transactionCount: rows.reduce((acc, r) => acc + r.count, 0),
   };
 }
+
+export interface MoneyDelta {
+  readonly current: Money;
+  readonly previous: Money;
+  /** current − previous. */
+  readonly delta: Money;
+  /** Зміна у % від попереднього (для показу); null — попереднє 0. */
+  readonly deltaPct: number | null;
+}
+
+export interface CategoryDelta extends MoneyDelta {
+  readonly categoryId: string | null;
+  readonly name: string | null;
+  readonly icon: string | null;
+}
+
+export interface PeriodComparison {
+  readonly income: MoneyDelta;
+  readonly expense: MoneyDelta;
+  readonly net: MoneyDelta;
+  /** Витрати за кореневими категоріями: об'єднання категорій обох періодів, за спаданням поточних. */
+  readonly expenseByCategory: readonly CategoryDelta[];
+}
+
+function moneyDelta(current: Money, previous: Money): MoneyDelta {
+  const delta = subtract(current, previous);
+  const base = previous.amount < 0n ? -previous.amount : previous.amount;
+  return {
+    current,
+    previous,
+    delta,
+    deltaPct: base === 0n ? null : Number((delta.amount * 10_000n) / base) / 100,
+  };
+}
+
+/** Порівняння двох зведень (поточний і попередній місяць). Лише bigint-різниці, без float. */
+export function comparePeriods(current: PeriodSummary, previous: PeriodSummary): PeriodComparison {
+  const zero = money(0n, current.expense.currency);
+  const prevById = new Map(previous.expenseByCategory.map((c) => [c.categoryId, c]));
+  const curIds = new Set(current.expenseByCategory.map((c) => c.categoryId));
+  const rows: CategoryDelta[] = [
+    ...current.expenseByCategory.map((c) => ({
+      categoryId: c.categoryId,
+      name: c.name,
+      icon: c.icon,
+      ...moneyDelta(c.total, prevById.get(c.categoryId)?.total ?? zero),
+    })),
+    ...previous.expenseByCategory
+      .filter((p) => !curIds.has(p.categoryId))
+      .map((p) => ({
+        categoryId: p.categoryId,
+        name: p.name,
+        icon: p.icon,
+        ...moneyDelta(zero, p.total),
+      })),
+  ];
+  return {
+    income: moneyDelta(current.income, previous.income),
+    expense: moneyDelta(current.expense, previous.expense),
+    net: moneyDelta(current.net, previous.net),
+    expenseByCategory: rows,
+  };
+}

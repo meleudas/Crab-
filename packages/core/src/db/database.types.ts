@@ -112,6 +112,58 @@ export type Database = {
           },
         ];
       };
+      budgets: {
+        Row: {
+          amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          household_id: string;
+          id: string;
+          updated_at: string;
+          warn_pct: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor: number;
+          category_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          household_id: string;
+          id?: string;
+          updated_at?: string;
+          warn_pct?: number;
+        };
+        Update: {
+          amount_minor?: number;
+          category_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          household_id?: string;
+          id?: string;
+          updated_at?: string;
+          warn_pct?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'budgets_household_id_category_id_fkey';
+            columns: ['household_id', 'category_id'];
+            isOneToOne: false;
+            referencedRelation: 'categories';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'budgets_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       categories: {
         Row: {
           created_at: string;
@@ -708,6 +760,32 @@ export type Database = {
           currency: string;
         }[];
       };
+      account_valuations: {
+        Args: { p_household_id: string; p_on?: string };
+        Returns: {
+          account_id: string;
+          balance_minor: number;
+          base_balance_minor: number;
+          base_currency: string;
+          currency: string;
+          fx_rate: number;
+          fx_rate_date: string;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'];
+        }[];
+      };
+      budget_status: {
+        Args: { p_from: string; p_household_id: string; p_to: string };
+        Returns: {
+          amount_minor: number;
+          budget_id: string;
+          category_id: string;
+          remaining_minor: number;
+          spent_minor: number;
+          status: string;
+          used_pct: number;
+          warn_pct: number;
+        }[];
+      };
       consume_telegram_link_token: {
         Args: { p_telegram_user_id: number; p_telegram_username?: string; p_token: string };
         Returns: string;
@@ -789,6 +867,48 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      create_transfer: {
+        Args: {
+          p_from_account_id: string;
+          p_from_amount_minor: number;
+          p_fx_rate?: number;
+          p_household_id: string;
+          p_idempotency_key?: string;
+          p_local_date?: string;
+          p_note?: string;
+          p_occurred_at?: string;
+          p_raw_input?: string;
+          p_source?: Database['public']['Enums']['transaction_source'];
+          p_to_account_id: string;
+          p_to_amount_minor?: number;
+        };
+        Returns: {
+          created_at: string;
+          deleted_at: string | null;
+          from_account_id: string;
+          from_amount_minor: number;
+          fx_rate: number | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          local_date: string;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          to_account_id: string;
+          to_amount_minor: number;
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transfers';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       delete_household: { Args: { p_household_id: string }; Returns: undefined };
       delete_transaction: {
         Args: { p_transaction_id: string };
@@ -820,6 +940,35 @@ export type Database = {
         SetofOptions: {
           from: '*';
           to: 'transactions';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      delete_transfer: {
+        Args: { p_transfer_id: string };
+        Returns: {
+          created_at: string;
+          deleted_at: string | null;
+          from_account_id: string;
+          from_amount_minor: number;
+          fx_rate: number | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          local_date: string;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          to_account_id: string;
+          to_amount_minor: number;
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transfers';
           isOneToOne: true;
           isSetofReturn: false;
         };
@@ -924,6 +1073,35 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      undo_transfer: {
+        Args: { p_transfer_id: string };
+        Returns: {
+          created_at: string;
+          deleted_at: string | null;
+          from_account_id: string;
+          from_amount_minor: number;
+          fx_rate: number | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          local_date: string;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          to_account_id: string;
+          to_amount_minor: number;
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transfers';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       update_transaction: {
         Args: { p_patch: Json; p_transaction_id: string };
         Returns: {
@@ -954,6 +1132,35 @@ export type Database = {
         SetofOptions: {
           from: '*';
           to: 'transactions';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      update_transfer: {
+        Args: { p_patch: Json; p_transfer_id: string };
+        Returns: {
+          created_at: string;
+          deleted_at: string | null;
+          from_account_id: string;
+          from_amount_minor: number;
+          fx_rate: number | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          local_date: string;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          to_account_id: string;
+          to_amount_minor: number;
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transfers';
           isOneToOne: true;
           isSetofReturn: false;
         };

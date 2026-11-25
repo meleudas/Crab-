@@ -2,11 +2,12 @@ import { DomainError } from '../errors.js';
 
 /**
  * Реєстр підтримуваних валют. Додати валюту = додати запис сюди (ISO 4217).
- * `minorUnits` — кількість знаків після коми (UAH/USD: 2 → копійки/центи).
+ * `minorUnits` — кількість знаків після коми (UAH/USD/EUR: 2 → копійки/центи).
  */
 const CURRENCY_TABLE = {
   UAH: { code: 'UAH', minorUnits: 2, symbol: '₴', ukSuffix: 'грн' },
   USD: { code: 'USD', minorUnits: 2, symbol: '$', ukSuffix: '$' },
+  EUR: { code: 'EUR', minorUnits: 2, symbol: '€', ukSuffix: '€' },
 } as const;
 
 export type CurrencyCode = keyof typeof CURRENCY_TABLE;

@@ -411,7 +411,7 @@ describe('accounts', () => {
     ).toBe('name:duplicate');
     expect(
       await reason(() =>
-        svc.accounts.create({ householdId: hid, name: 'Євро', type: 'cash', currency: 'EUR' }),
+        svc.accounts.create({ householdId: hid, name: 'Фунти', type: 'cash', currency: 'GBP' }),
       ),
     ).toBe('currency:invalid');
     expect(

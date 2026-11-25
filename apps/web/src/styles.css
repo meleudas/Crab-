@@ -566,3 +566,97 @@ fieldset {
   border-top: 1px solid var(--line);
   padding-top: 4px;
 }
+
+/* --- Фаза 3: порівняння, перекази, бюджети, оцінка рахунків --- */
+.delta {
+  font-weight: 500;
+}
+.delta.good {
+  color: var(--income);
+}
+.delta.bad {
+  color: var(--expense);
+}
+.breakdown-head .delta {
+  margin-left: 8px;
+}
+.block {
+  display: block;
+}
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: var(--bg);
+  color: var(--muted);
+}
+.badge.warn {
+  background: #fff4e5;
+  color: #b54708;
+}
+.filters.single {
+  grid-template-columns: minmax(0, 260px);
+}
+.actions-cell {
+  white-space: nowrap;
+}
+.actions-cell .link + .link {
+  margin-left: 12px;
+}
+.tx-list.flat > li {
+  border-bottom: 1px solid var(--line);
+}
+.tx-list.flat > li:last-child {
+  border-bottom: 0;
+}
+.budgets {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.budget.total {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.budget .bar {
+  height: 10px;
+  border-radius: 5px;
+}
+.budget.ok .bar span {
+  background: var(--income);
+}
+.budget.warning .bar span {
+  background: #f79009;
+}
+.budget.exceeded .bar span {
+  background: var(--danger);
+}
+.budget-foot {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-top: 4px;
+}
+.budget-foot .budget-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+}
+.status.ok {
+  color: var(--income);
+}
+.status.warning {
+  color: #b54708;
+}
+.status.exceeded {
+  color: var(--danger);
+  font-weight: 600;
+}
+.field-hint,
+p.field-error {
+  margin: -4px 0 10px;
+}

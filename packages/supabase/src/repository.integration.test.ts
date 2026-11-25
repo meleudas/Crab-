@@ -41,9 +41,11 @@ describe.skipIf(!enabled)('Supabase FinanceRepository (інтеграція)', (
   let stranger: FinanceServices;
   let member: FinanceServices;
   let hid: string;
+  let ownerClient: CrabSupabaseClient;
 
   beforeAll(async () => {
-    owner = createFinanceServices(createSupabaseFinanceRepository(await signedInClient()));
+    ownerClient = await signedInClient();
+    owner = createFinanceServices(createSupabaseFinanceRepository(ownerClient));
     stranger = createFinanceServices(createSupabaseFinanceRepository(await signedInClient()));
     member = createFinanceServices(createSupabaseFinanceRepository(await signedInClient()));
     hid = await owner.households.create({ name: 'Інтеграція', displayName: 'Власник' });
@@ -156,5 +158,94 @@ describe.skipIf(!enabled)('Supabase FinanceRepository (інтеграція)', (
     await expect(member.households.updateSettings(hid, { name: 'Злам' })).rejects.toBeInstanceOf(
       ForbiddenError,
     );
+  });
+
+  it('перекази: у межах валюти й між валютами, баланси, undo', async () => {
+    const card = await owner.accounts.create({
+      householdId: hid,
+      name: 'Подушка',
+      type: 'savings',
+      currency: 'UAH',
+    });
+    const main = (await owner.accounts.list(hid)).find((a) => a.name === 'Картка');
+    const usd = (await owner.accounts.list(hid)).find((a) => a.currency === 'USD');
+    if (!main || !usd) throw new Error('no accounts');
+    const before = await owner.transactions.summary({ householdId: hid });
+
+    const tr = await owner.transfers.create({
+      householdId: hid,
+      fromAccountId: main.id,
+      toAccountId: card.id,
+      amount: '100',
+      note: 'відкладаю',
+    });
+    expect(tr.toAmount).toEqual(money(10000n, 'UAH'));
+    const fx = await owner.transfers.create({
+      householdId: hid,
+      fromAccountId: main.id,
+      toAccountId: usd.id,
+      amount: '415',
+      receivedAmount: '10',
+    });
+    expect(fx.toAmount).toEqual(money(1000n, 'USD'));
+    expect(fx.fxRateSource).toBe('manual');
+    expect(Number(fx.fxRate)).toBeCloseTo(0.0240963855, 8);
+
+    const balances = await owner.accounts.listWithBalances(hid);
+    expect(balances.find((a) => a.id === card.id)?.balance.amount).toBe(10000n);
+    const after = await owner.transactions.summary({ householdId: hid });
+    expect(after.expense).toEqual(before.expense);
+
+    const listed = await owner.transfers.list({ householdId: hid, accountId: usd.id });
+    expect(listed.items.map((t) => t.id)).toEqual([fx.id]);
+    const upd = await owner.transfers.update(tr.id, { amount: '150' });
+    expect(upd.toAmount.amount).toBe(15000n);
+    await owner.transfers.remove(tr.id);
+    expect((await owner.transfers.list({ householdId: hid })).items).toHaveLength(1);
+    expect((await owner.transfers.undo(tr.id)).deletedAt).toBeNull();
+    await expect(
+      owner.transfers.create({
+        householdId: hid,
+        fromAccountId: main.id,
+        toAccountId: main.id,
+        amount: '1',
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('оцінка рахунків у гривні: ручний курс household як запасний', async () => {
+    const ins = await ownerClient.from('fx_rates').insert({
+      household_id: hid,
+      base_currency: 'USD',
+      quote_currency: 'UAH',
+      rate: 41.5,
+      rate_date: '2000-01-01',
+      source: 'manual',
+    });
+    expect(ins.error).toBeNull();
+    const worth = await owner.accounts.netWorth(hid);
+    const usd = worth.accounts.find((a) => a.currency === 'USD');
+    expect(usd?.valuationRate).not.toBeNull();
+    expect(worth.unvalued).toEqual([]);
+    const sum = worth.accounts.reduce((acc, a) => acc + (a.baseBalance?.amount ?? 0n), 0n);
+    expect(worth.total).toEqual(money(sum, 'UAH'));
+  });
+
+  it('бюджети: власник задає ліміт, статус рахує БД; member не може змінювати', async () => {
+    const food = (await owner.categories.tree(hid, 'expense'))[0];
+    if (!food) throw new Error('no categories');
+    const total = await owner.budgets.set({ householdId: hid, categoryId: null, amount: '100' });
+    await owner.budgets.set({ householdId: hid, categoryId: food.id, amount: '1000' });
+    const o = await owner.budgets.overview({ householdId: hid });
+    expect(o.total?.status).toBe('exceeded');
+    const line = o.categories.find((l) => l.budget.categoryId === food.id);
+    expect(line?.spent.amount).toBe(7000n);
+    expect(line?.status).toBe('ok');
+    expect((await member.budgets.overview({ householdId: hid })).categories).toHaveLength(1);
+    await expect(
+      member.budgets.set({ householdId: hid, categoryId: null, amount: '1' }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    await owner.budgets.remove(hid, total.id);
+    expect((await owner.budgets.list(hid)).map((b) => b.categoryId)).toEqual([food.id]);
   });
 });

@@ -1,11 +1,20 @@
-import { ACCOUNT_TYPES, CURRENCIES, type CurrencyCode, ValidationError, money } from '@crab/core';
+import {
+  ACCOUNT_TYPES,
+  type AccountValuation,
+  CURRENCIES,
+  type CurrencyCode,
+  ValidationError,
+  money,
+} from '@crab/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type SyntheticEvent, useState } from 'react';
 import { ErrorBanner, Field } from '../components/Field';
+import { useToast } from '../components/Toast';
+import { TransferForm } from '../components/TransferForm';
 import { errorMessage, useI18n } from '../i18n';
-import { fmtMoney } from '../lib/format';
+import { fmtDate, fmtMoney, fmtRate } from '../lib/format';
 import { useHousehold } from '../lib/household';
-import { keys, useAccounts } from '../lib/queries';
+import { invalidateMoney, keys, useAccounts, useNetWorth } from '../lib/queries';
 import { useServices } from '../lib/services';
 
 export function AccountsPage() {
@@ -13,13 +22,20 @@ export function AccountsPage() {
   const household = useHousehold();
   const services = useServices();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const accounts = useAccounts(household.id);
+  const worth = useNetWorth(household.id);
+  const [transferFrom, setTransferFrom] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [type, setType] = useState('card');
   const [currency, setCurrency] = useState<string>(household.settings.baseCurrency);
   const [opening, setOpening] = useState('');
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: keys.accounts(household.id) });
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: keys.accounts(household.id) }),
+      queryClient.invalidateQueries({ queryKey: keys.netWorth(household.id) }),
+    ]);
   const create = useMutation({
     mutationFn: () =>
       services.accounts.create({
@@ -44,11 +60,14 @@ export function AccountsPage() {
     onSuccess: refresh,
   });
 
-  // Підсумок лише по рахунках у базовій валюті: перерахунок інших — справа БД/курсів (фаза 3).
+  // Загальний баланс — у базовій валюті: валютні рахунки за курсом НБУ (рахує БД).
   const base = household.settings.baseCurrency;
-  const total = (accounts.data ?? [])
-    .filter((a) => a.currency === base)
-    .reduce((acc, a) => acc + a.balance.amount, 0n);
+  const total = worth.data?.total ?? money(0n, base);
+  const unvalued = worth.data?.unvalued.length ?? 0;
+  const valuationById = new Map<string, AccountValuation>(
+    (worth.data?.accounts ?? []).map((a) => [a.id, a]),
+  );
+  const hasForeign = (accounts.data ?? []).some((a) => a.currency !== base);
   const fieldError = (field: string) =>
     create.error instanceof ValidationError && create.error.field === field
       ? errorMessage(t, create.error)
@@ -58,9 +77,14 @@ export function AccountsPage() {
     <div className="page">
       <div className="page-head">
         <h1>{t('accounts.title')}</h1>
-        <div className="stat inline">
+        <div className="stat inline" aria-label={t('accounts.total', { currency: base })}>
           <span className="muted">{t('accounts.total', { currency: base })}</span>
-          <strong>{fmtMoney(money(total, base), locale)}</strong>
+          <strong>{fmtMoney(total, locale)}</strong>
+          {hasForeign && (
+            <span className="muted small">
+              {unvalued > 0 ? t('accounts.unvalued', { count: unvalued }) : t('accounts.byNbu')}
+            </span>
+          )}
         </div>
       </div>
       <div className="grid-2">
@@ -74,6 +98,9 @@ export function AccountsPage() {
                   <th>{t('accounts.name')}</th>
                   <th>{t('accounts.type')}</th>
                   <th className="num">{t('accounts.balance')}</th>
+                  {hasForeign && (
+                    <th className="num">{t('accounts.inBase', { currency: base })}</th>
+                  )}
                   <th />
                 </tr>
               </thead>
@@ -85,7 +112,22 @@ export function AccountsPage() {
                     <td className={a.balance.amount < 0n ? 'num expense' : 'num'}>
                       {fmtMoney(a.balance, locale)}
                     </td>
-                    <td className="num">
+                    {hasForeign && (
+                      <td className="num">
+                        <ValuationCell account={valuationById.get(a.id)} base={base} />
+                      </td>
+                    )}
+                    <td className="num actions-cell">
+                      <button
+                        type="button"
+                        className="link"
+                        disabled={(accounts.data ?? []).length < 2}
+                        onClick={() => {
+                          setTransferFrom(a.id);
+                        }}
+                      >
+                        {t('accounts.transfer')}
+                      </button>
                       <button
                         type="button"
                         className="link"
@@ -170,6 +212,70 @@ export function AccountsPage() {
           </button>
         </form>
       </div>
+      {transferFrom && accounts.data && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            setTransferFrom(null);
+          }}
+        >
+          <div
+            className="modal"
+            role="dialog"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <TransferForm
+              household={household}
+              accounts={accounts.data}
+              fromAccountId={transferFrom}
+              onCancel={() => {
+                setTransferFrom(null);
+              }}
+              onSaved={(tr) => {
+                setTransferFrom(null);
+                void invalidateMoney(queryClient, household.id);
+                toast.show(t('transfers.created'), {
+                  label: t('toast.undo'),
+                  run: async () => {
+                    await services.transfers.undo(tr.id);
+                    await invalidateMoney(queryClient, household.id);
+                  },
+                });
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function ValuationCell({
+  account,
+  base,
+}: {
+  account: AccountValuation | undefined;
+  base: CurrencyCode;
+}) {
+  const { t, locale } = useI18n();
+  if (!account) return null;
+  if (account.currency === base)
+    return <span className="muted">{fmtMoney(account.balance, locale)}</span>;
+  if (!account.baseBalance || !account.valuationRate) {
+    return <span className="badge warn">{t('accounts.noRate')}</span>;
+  }
+  const r = account.valuationRate;
+  return (
+    <span>
+      ≈ {fmtMoney(account.baseBalance, locale)}
+      <span className="muted small block">
+        {t(r.source === 'nbu' ? 'accounts.rateNbu' : 'accounts.rateManual', {
+          rate: fmtRate(r.rate, locale),
+          date: fmtDate(r.date, locale, { day: 'numeric', month: 'short' }),
+        })}
+      </span>
+    </span>
   );
 }

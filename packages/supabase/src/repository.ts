@@ -1,5 +1,7 @@
 import {
   type Account,
+  type Budget,
+  type BudgetState,
   type Category,
   ConflictError,
   type CurrencyCode,
@@ -13,6 +15,7 @@ import {
   NotFoundError,
   type Tables,
   type Transaction,
+  type Transfer,
   UndoConflictError,
   UndoExpiredError,
   ValidationError,
@@ -25,6 +28,7 @@ import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 export type CrabSupabaseClient = SupabaseClient<Database>;
 
 type TxRow = Tables<'transactions'>;
+type TransferRow = Tables<'transfers'>;
 
 /** PG/PostgREST помилка → доменна. Невідомі коди лишаються DomainError('DB', …). */
 export function mapPostgrestError(error: PostgrestError): DomainError {
@@ -140,6 +144,41 @@ function toCategory(row: Tables<'categories'>): Category {
   };
 }
 
+function toTransfer(row: TransferRow, from: CurrencyCode, to: CurrencyCode): Transfer {
+  return {
+    id: row.id,
+    householdId: row.household_id,
+    fromAccountId: row.from_account_id,
+    toAccountId: row.to_account_id,
+    fromAmount: money(fromDbMinor(row.from_amount_minor), from),
+    toAmount: money(fromDbMinor(row.to_amount_minor), to),
+    fxRate: row.fx_rate === null ? null : String(row.fx_rate),
+    fxRateSource: row.fx_rate_source,
+    occurredAt: row.occurred_at,
+    localDate: row.local_date as LocalDate,
+    note: row.note,
+    userId: row.user_id,
+    source: row.source,
+    deletedAt: row.deleted_at,
+  };
+}
+
+function toBudget(row: Tables<'budgets'>, base: CurrencyCode): Budget {
+  return {
+    id: row.id,
+    householdId: row.household_id,
+    categoryId: row.category_id,
+    limit: money(fromDbMinor(row.amount_minor), base),
+    warnPct: row.warn_pct,
+  };
+}
+
+const BUDGET_STATES: readonly string[] = ['ok', 'warning', 'exceeded'] satisfies BudgetState[];
+function toBudgetState(value: string): BudgetState {
+  if (!BUDGET_STATES.includes(value)) throw new DomainError('DB', `unknown budget status ${value}`);
+  return value as BudgetState;
+}
+
 /**
  * FinanceRepository поверх Supabase. Працює з правами поточного користувача (RLS):
  * web — anon key + сесія, бот — сесія від імені привʼязаного користувача.
@@ -159,6 +198,25 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
   }
   async function tx(row: TxRow): Promise<Transaction> {
     return toTransaction(row, await baseOf(row.household_id));
+  }
+  // Валюта рахунку незмінна після створення — кешуємо для переказів.
+  const accountCurrency = new Map<string, CurrencyCode>();
+  async function currencyOf(accountId: string): Promise<CurrencyCode> {
+    const cached = accountCurrency.get(accountId);
+    if (cached) return cached;
+    const row = unwrap(
+      await client.from('accounts').select('currency').eq('id', accountId).maybeSingle(),
+    );
+    const code = assertCurrencyCode(row.currency);
+    accountCurrency.set(accountId, code);
+    return code;
+  }
+  async function transfer(row: TransferRow): Promise<Transfer> {
+    return toTransfer(
+      row,
+      await currencyOf(row.from_account_id),
+      await currencyOf(row.to_account_id),
+    );
   }
 
   return {
@@ -254,11 +312,29 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
       );
       return rows.map(toAccount);
     },
-    async accountBalances(householdId) {
-      const rows = unwrap(await client.rpc('account_balances', { p_household_id: householdId }));
-      return rows.map((r) => ({
+    async accountValuations(householdId, on) {
+      const rows = unwrap(
+        await client.rpc('account_valuations', {
+          p_household_id: householdId,
+          ...(on ? { p_on: on } : {}),
+        }),
+      );
+      // Генератор типів не знає про null у RETURNS TABLE — описуємо рядок явно.
+      interface ValuationRow {
+        account_id: string;
+        balance_minor: number;
+        base_balance_minor: number | null;
+        fx_rate: number | null;
+        fx_rate_source: 'nbu' | 'manual' | null;
+        fx_rate_date: string | null;
+      }
+      return (rows as ValuationRow[]).map((r) => ({
         accountId: r.account_id,
         balanceMinor: fromDbMinor(r.balance_minor),
+        baseBalanceMinor: r.base_balance_minor === null ? null : fromDbMinor(r.base_balance_minor),
+        fxRate: r.fx_rate === null ? null : String(r.fx_rate),
+        fxRateSource: r.fx_rate_source,
+        fxRateDate: r.fx_rate_date as LocalDate | null,
       }));
     },
     async createAccount(input) {
@@ -418,6 +494,132 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
       return tx(
         unwrap(await client.rpc('undo_last_action', { p_household_id: householdId }).single()),
       );
+    },
+
+    async getTransfer(id) {
+      const result = await client.from('transfers').select('*').eq('id', id).maybeSingle();
+      check(result);
+      return result.data ? transfer(result.data) : null;
+    },
+    async listTransfers(filter) {
+      let q = client
+        .from('transfers')
+        .select('*')
+        .eq('household_id', filter.householdId)
+        .is('deleted_at', null)
+        .gte('local_date', filter.from)
+        .lt('local_date', filter.to);
+      if (filter.accountId) {
+        q = q.or(`from_account_id.eq.${filter.accountId},to_account_id.eq.${filter.accountId}`);
+      }
+      const rows = unwrap(
+        await q
+          .order('local_date', { ascending: false })
+          .order('occurred_at', { ascending: false }),
+      );
+      return Promise.all(rows.map(transfer));
+    },
+    async createTransfer(input) {
+      const row = unwrap(
+        await client
+          .rpc('create_transfer', {
+            p_household_id: input.householdId,
+            p_from_account_id: input.fromAccountId,
+            p_to_account_id: input.toAccountId,
+            p_from_amount_minor: toDbMinor(input.fromAmountMinor),
+            ...(input.toAmountMinor !== null
+              ? { p_to_amount_minor: toDbMinor(input.toAmountMinor) }
+              : {}),
+            // десятковий рядок → numeric без втрати точності
+            ...(input.fxRate ? { p_fx_rate: input.fxRate as unknown as number } : {}),
+            p_occurred_at: input.occurredAt,
+            p_local_date: input.localDate,
+            ...(input.note ? { p_note: input.note } : {}),
+            p_source: input.source,
+            ...(input.rawInput ? { p_raw_input: input.rawInput } : {}),
+            ...(input.idempotencyKey ? { p_idempotency_key: input.idempotencyKey } : {}),
+          })
+          .single(),
+      );
+      return transfer(row);
+    },
+    async updateTransfer(id, patch) {
+      const body: Record<string, string | number | null> = {};
+      if (patch.fromAccountId !== undefined) body.from_account_id = patch.fromAccountId;
+      if (patch.toAccountId !== undefined) body.to_account_id = patch.toAccountId;
+      if (patch.fromAmountMinor !== undefined)
+        body.from_amount_minor = toDbMinor(patch.fromAmountMinor);
+      if (patch.toAmountMinor !== undefined) body.to_amount_minor = toDbMinor(patch.toAmountMinor);
+      if (patch.fxRate !== undefined) body.fx_rate = patch.fxRate;
+      if (patch.occurredAt !== undefined) body.occurred_at = patch.occurredAt;
+      if (patch.localDate !== undefined) body.local_date = patch.localDate;
+      if (patch.note !== undefined) body.note = patch.note;
+      return transfer(
+        unwrap(await client.rpc('update_transfer', { p_transfer_id: id, p_patch: body }).single()),
+      );
+    },
+    async deleteTransfer(id) {
+      return transfer(unwrap(await client.rpc('delete_transfer', { p_transfer_id: id }).single()));
+    },
+    async undoTransfer(id) {
+      return transfer(unwrap(await client.rpc('undo_transfer', { p_transfer_id: id }).single()));
+    },
+
+    async listBudgets(householdId) {
+      const rows = unwrap(
+        await client
+          .from('budgets')
+          .select('*')
+          .eq('household_id', householdId)
+          .is('deleted_at', null)
+          .order('created_at'),
+      );
+      const base = await baseOf(householdId);
+      return rows.map((r) => toBudget(r, base));
+    },
+    async createBudget(input) {
+      const row = unwrap(
+        await client
+          .from('budgets')
+          .insert({
+            household_id: input.householdId,
+            category_id: input.categoryId,
+            amount_minor: toDbMinor(input.amountMinor),
+            warn_pct: input.warnPct,
+          })
+          .select('*')
+          .single(),
+      );
+      return toBudget(row, await baseOf(row.household_id));
+    },
+    async updateBudget(id, patch) {
+      const update: { amount_minor?: number; warn_pct?: number; deleted_at?: string } = {};
+      if (patch.amountMinor !== undefined) update.amount_minor = toDbMinor(patch.amountMinor);
+      if (patch.warnPct !== undefined) update.warn_pct = patch.warnPct;
+      if (patch.archived) update.deleted_at = new Date().toISOString();
+      const row = unwrap(
+        await client.from('budgets').update(update).eq('id', id).select('*').single(),
+      );
+      return toBudget(row, await baseOf(row.household_id));
+    },
+    async budgetStatus(filter) {
+      const rows = unwrap(
+        await client.rpc('budget_status', {
+          p_household_id: filter.householdId,
+          p_from: filter.from,
+          p_to: filter.to,
+        }),
+      );
+      return rows.map((r) => ({
+        budgetId: r.budget_id,
+        categoryId: (r.category_id as string | null) ?? null,
+        limitMinor: fromDbMinor(r.amount_minor),
+        warnPct: r.warn_pct,
+        spentMinor: fromDbMinor(r.spent_minor),
+        remainingMinor: fromDbMinor(r.remaining_minor),
+        usedPct: r.used_pct,
+        status: toBudgetState(r.status),
+      }));
     },
     async periodTotals(filter) {
       const rows = unwrap(

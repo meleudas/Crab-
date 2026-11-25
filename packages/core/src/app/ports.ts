@@ -2,6 +2,10 @@ import type { CurrencyCode } from '../money/currency.js';
 import type { LocalDate } from '../time/local-date.js';
 import type {
   Account,
+  Budget,
+  BudgetStatusRow,
+  FxRateSource,
+  Transfer,
   AccountType,
   Category,
   CategoryKind,
@@ -32,7 +36,8 @@ export interface FinanceRepository {
 
   // accounts
   listAccounts(householdId: string): Promise<Account[]>;
-  accountBalances(householdId: string): Promise<{ accountId: string; balanceMinor: bigint }[]>;
+  /** Баланси рахунків (БД) і їх оцінка в базовій валюті на дату (за замовчуванням — сьогодні). */
+  accountValuations(householdId: string, on?: LocalDate): Promise<AccountValuationRecord[]>;
   createAccount(input: NewAccountRecord): Promise<Account>;
   updateAccount(id: string, patch: AccountPatchRecord): Promise<Account>;
 
@@ -50,6 +55,79 @@ export interface FinanceRepository {
   undoTransaction(id: string): Promise<Transaction>;
   undoLastAction(householdId: string): Promise<Transaction>;
   periodTotals(filter: PeriodTotalsFilter): Promise<PeriodTotalRow[]>;
+
+  // transfers
+  getTransfer(id: string): Promise<Transfer | null>;
+  listTransfers(filter: TransferFilter): Promise<Transfer[]>;
+  createTransfer(input: NewTransferRecord): Promise<Transfer>;
+  updateTransfer(id: string, patch: TransferPatchRecord): Promise<Transfer>;
+  deleteTransfer(id: string): Promise<Transfer>;
+  undoTransfer(id: string): Promise<Transfer>;
+
+  // budgets
+  listBudgets(householdId: string): Promise<Budget[]>;
+  createBudget(input: NewBudgetRecord): Promise<Budget>;
+  updateBudget(id: string, patch: BudgetPatchRecord): Promise<Budget>;
+  budgetStatus(filter: PeriodTotalsFilter): Promise<BudgetStatusRow[]>;
+}
+
+export interface AccountValuationRecord {
+  accountId: string;
+  balanceMinor: bigint;
+  /** null — немає курсу. Для базової валюти = balanceMinor. */
+  baseBalanceMinor: bigint | null;
+  fxRate: string | null;
+  fxRateSource: FxRateSource | null;
+  fxRateDate: LocalDate | null;
+}
+
+export interface TransferFilter {
+  householdId: string;
+  from: LocalDate;
+  to: LocalDate;
+  /** Переказ з або на цей рахунок. */
+  accountId?: string;
+}
+
+export interface NewTransferRecord {
+  householdId: string;
+  fromAccountId: string;
+  toAccountId: string;
+  fromAmountMinor: bigint;
+  /** Сума зарахування (між валютами) — тоді курс рахує БД з двох сум. */
+  toAmountMinor: bigint | null;
+  /** Ручний курс «to за 1 from». null і без toAmount → курс НБУ/ручний на дату. */
+  fxRate: string | null;
+  occurredAt: string;
+  localDate: LocalDate;
+  note: string | null;
+  source: TransactionSource;
+  rawInput: string | null;
+  idempotencyKey: string | null;
+}
+
+export interface TransferPatchRecord {
+  fromAccountId?: string;
+  toAccountId?: string;
+  fromAmountMinor?: bigint;
+  toAmountMinor?: bigint;
+  fxRate?: string;
+  occurredAt?: string;
+  localDate?: LocalDate;
+  note?: string | null;
+}
+
+export interface NewBudgetRecord {
+  householdId: string;
+  categoryId: string | null;
+  amountMinor: bigint;
+  warnPct: number;
+}
+
+export interface BudgetPatchRecord {
+  amountMinor?: bigint;
+  warnPct?: number;
+  archived?: boolean;
 }
 
 export interface NewHouseholdRecord {

@@ -3,8 +3,25 @@ import { money } from '../money/money.js';
 import type { CurrencyCode } from '../money/currency.js';
 import { householdSettings } from '../household.js';
 import { ConflictError, FxRateMissingError, NotFoundError } from './errors.js';
-import type { Account, Category, Household, Member, PeriodTotalRow, Transaction } from './model.js';
-import type { FinanceRepository, NewTransactionRecord, TransactionPatchRecord } from './ports.js';
+import type { LocalDate } from '../time/local-date.js';
+import type {
+  Account,
+  Budget,
+  BudgetState,
+  Category,
+  Household,
+  Member,
+  PeriodTotalRow,
+  Transaction,
+  Transfer,
+} from './model.js';
+import type {
+  FinanceRepository,
+  NewTransactionRecord,
+  NewTransferRecord,
+  TransactionPatchRecord,
+  TransferPatchRecord,
+} from './ports.js';
 
 /**
  * In-memory реалізація порту для unit-тестів сервісів і компонентів UI.
@@ -21,12 +38,18 @@ export function createMemoryRepository(
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];
+  transfers: Transfer[];
+  budgets: Budget[];
 } {
   const userId = seed.userId ?? 'user-1';
   const households: Household[] = [];
   const accounts: Account[] = [];
   const categories: Category[] = [];
   const transactions: Transaction[] = [];
+  const transfers: Transfer[] = [];
+  const transferHistory = new Map<string, Transfer[]>();
+  const budgets: Budget[] = [];
+  const archivedBudgets = new Set<string>();
   const history = new Map<string, Transaction[]>(); // стан ДО кожної дії (для undo)
   const members = new Map<string, Member[]>();
   let seq = 0;
@@ -118,19 +141,47 @@ export function createMemoryRepository(
     listMembers: (hid) => Promise.resolve(members.get(hid) ?? []),
 
     listAccounts: (hid) => Promise.resolve(accounts.filter((a) => a.householdId === hid)),
-    accountBalances(hid) {
+    accountValuations(hid) {
+      const base = household(hid).settings.baseCurrency;
       return Promise.resolve(
         accounts
           .filter((a) => a.householdId === hid && !a.archived)
-          .map((a) => ({
-            accountId: a.id,
-            balanceMinor: transactions
-              .filter((t) => t.accountId === a.id && t.deletedAt === null)
-              .reduce(
-                (acc, t) => acc + (t.type === 'income' ? t.amount.amount : -t.amount.amount),
-                a.openingBalance.amount,
-              ),
-          })),
+          .map((a) => {
+            const balanceMinor =
+              transactions
+                .filter((t) => t.accountId === a.id && t.deletedAt === null)
+                .reduce(
+                  (acc, t) => acc + (t.type === 'income' ? t.amount.amount : -t.amount.amount),
+                  a.openingBalance.amount,
+                ) +
+              transfers
+                .filter((t) => t.deletedAt === null)
+                .reduce(
+                  (acc, t) =>
+                    acc +
+                    (t.toAccountId === a.id ? t.toAmount.amount : 0n) -
+                    (t.fromAccountId === a.id ? t.fromAmount.amount : 0n),
+                  0n,
+                );
+            const rate =
+              a.currency === base ? null : (seed.fxRates?.[`${a.currency}/${base}`] ?? null);
+            return {
+              accountId: a.id,
+              balanceMinor,
+              baseBalanceMinor:
+                a.currency === base
+                  ? balanceMinor
+                  : rate === null
+                    ? null
+                    : baseAmount(
+                        { amountMinor: balanceMinor, currency: a.currency, fxRate: rate },
+                        base,
+                      ).baseMinor,
+              fxRate: rate,
+              fxRateSource: rate === null ? null : ('nbu' as const),
+              fxRateDate: rate === null ? null : ('2026-11-24' as LocalDate),
+            };
+          }),
       );
     },
     createAccount(input) {
@@ -304,6 +355,179 @@ export function createMemoryRepository(
       if (!last) throw new NotFoundError('Nothing to undo');
       return repo.undoTransaction(last.id);
     },
+    getTransfer: (tid) => Promise.resolve(transfers.find((t) => t.id === tid) ?? null),
+    listTransfers(filter) {
+      return Promise.resolve(
+        transfers
+          .filter(
+            (t) =>
+              t.householdId === filter.householdId &&
+              t.deletedAt === null &&
+              t.localDate >= filter.from &&
+              t.localDate < filter.to &&
+              (filter.accountId === undefined ||
+                t.fromAccountId === filter.accountId ||
+                t.toAccountId === filter.accountId),
+          )
+          .sort((a, b) => (a.occurredAt < b.occurredAt ? 1 : -1)),
+      );
+    },
+    createTransfer(input: NewTransferRecord) {
+      if (input.idempotencyKey) {
+        const dup = transfers.find((t) => dupKeys.get(t.id) === input.idempotencyKey);
+        if (dup) return Promise.resolve(dup);
+      }
+      household(input.householdId);
+      const from = accounts.find((a) => a.id === input.fromAccountId);
+      const to = accounts.find((a) => a.id === input.toAccountId);
+      if (!from || !to) throw new NotFoundError('Account not found');
+      const priced = priceTransfer(
+        from,
+        to,
+        input.fromAmountMinor,
+        input.toAmountMinor,
+        input.fxRate,
+      );
+      const t: Transfer = {
+        id: id('tr'),
+        householdId: input.householdId,
+        fromAccountId: from.id,
+        toAccountId: to.id,
+        fromAmount: money(input.fromAmountMinor, from.currency),
+        toAmount: money(priced.toMinor, to.currency),
+        fxRate: priced.rate,
+        fxRateSource: priced.rate === null ? null : 'manual',
+        occurredAt: input.occurredAt,
+        localDate: input.localDate,
+        note: input.note,
+        userId,
+        source: input.source,
+        deletedAt: null,
+      };
+      transfers.push(t);
+      if (input.idempotencyKey) dupKeys.set(t.id, input.idempotencyKey);
+      transferHistory.set(t.id, []);
+      return Promise.resolve(t);
+    },
+    updateTransfer(tid, patch: TransferPatchRecord) {
+      const t = transfers.find((x) => x.id === tid && x.deletedAt === null);
+      if (!t) throw new NotFoundError('Transfer not found');
+      const from = accounts.find((a) => a.id === (patch.fromAccountId ?? t.fromAccountId));
+      const to = accounts.find((a) => a.id === (patch.toAccountId ?? t.toAccountId));
+      if (!from || !to) throw new NotFoundError('Account not found');
+      const fromMinor = patch.fromAmountMinor ?? t.fromAmount.amount;
+      const priced = priceTransfer(
+        from,
+        to,
+        fromMinor,
+        patch.toAmountMinor ?? null,
+        patch.fxRate ?? t.fxRate,
+      );
+      const next: Transfer = {
+        ...t,
+        fromAccountId: from.id,
+        toAccountId: to.id,
+        fromAmount: money(fromMinor, from.currency),
+        toAmount: money(priced.toMinor, to.currency),
+        fxRate: priced.rate,
+        fxRateSource: priced.rate === null ? null : 'manual',
+        occurredAt: patch.occurredAt ?? t.occurredAt,
+        localDate: patch.localDate ?? t.localDate,
+        note: patch.note !== undefined ? patch.note : t.note,
+      };
+      return Promise.resolve(replaceTransfer(t, next));
+    },
+    deleteTransfer(tid) {
+      const t = transfers.find((x) => x.id === tid && x.deletedAt === null);
+      if (!t) throw new NotFoundError('Transfer not found');
+      return Promise.resolve(replaceTransfer(t, { ...t, deletedAt: new Date().toISOString() }));
+    },
+    undoTransfer(tid) {
+      const t = transfers.find((x) => x.id === tid);
+      const list = transferHistory.get(tid);
+      if (!t || !list) throw new NotFoundError('Nothing to undo');
+      const prev = list.pop();
+      const next = prev ?? { ...t, deletedAt: new Date().toISOString() };
+      transfers[transfers.indexOf(t)] = next;
+      return Promise.resolve(next);
+    },
+
+    listBudgets: (hid) =>
+      Promise.resolve(budgets.filter((b) => b.householdId === hid && !archivedBudgets.has(b.id))),
+    createBudget(input) {
+      if (
+        budgets.some(
+          (b) =>
+            b.householdId === input.householdId &&
+            b.categoryId === input.categoryId &&
+            !archivedBudgets.has(b.id),
+        )
+      ) {
+        throw new ConflictError('Budget already exists');
+      }
+      const b: Budget = {
+        id: id('bud'),
+        householdId: input.householdId,
+        categoryId: input.categoryId,
+        limit: money(input.amountMinor, household(input.householdId).settings.baseCurrency),
+        warnPct: input.warnPct,
+      };
+      budgets.push(b);
+      return Promise.resolve(b);
+    },
+    updateBudget(bid, patch) {
+      const b = budgets.find((x) => x.id === bid);
+      if (!b) throw new NotFoundError('Budget not found');
+      if (patch.archived) archivedBudgets.add(bid);
+      const next: Budget = {
+        ...b,
+        ...(patch.amountMinor !== undefined
+          ? { limit: money(patch.amountMinor, b.limit.currency) }
+          : {}),
+        ...(patch.warnPct !== undefined ? { warnPct: patch.warnPct } : {}),
+      };
+      budgets[budgets.indexOf(b)] = next;
+      return Promise.resolve(next);
+    },
+    budgetStatus(filter) {
+      const parentOf = new Map(categories.map((c) => [c.id, c.parentId]));
+      return Promise.resolve(
+        budgets
+          .filter((b) => b.householdId === filter.householdId && !archivedBudgets.has(b.id))
+          .map((b) => {
+            const spent = transactions
+              .filter(
+                (t) =>
+                  t.householdId === filter.householdId &&
+                  t.deletedAt === null &&
+                  t.type === 'expense' &&
+                  t.localDate >= filter.from &&
+                  t.localDate < filter.to &&
+                  (b.categoryId === null ||
+                    t.categoryId === b.categoryId ||
+                    (t.categoryId !== null && parentOf.get(t.categoryId) === b.categoryId)),
+              )
+              .reduce((acc, t) => acc + t.baseAmount.amount, 0n);
+            const limit = b.limit.amount;
+            const status: BudgetState =
+              spent > limit
+                ? 'exceeded'
+                : spent * 100n >= limit * BigInt(b.warnPct)
+                  ? 'warning'
+                  : 'ok';
+            return {
+              budgetId: b.id,
+              categoryId: b.categoryId,
+              limitMinor: limit,
+              warnPct: b.warnPct,
+              spentMinor: spent,
+              remainingMinor: limit - spent,
+              usedPct: Number((spent * 1000n) / limit) / 10,
+              status,
+            };
+          }),
+      );
+    },
     periodTotals(filter) {
       const rows = new Map<string, PeriodTotalRow>();
       for (const t of transactions) {
@@ -331,5 +555,40 @@ export function createMemoryRepository(
   };
   const dupKeys = new Map<string, string>();
 
-  return Object.assign(repo, { households, accounts, categories, transactions });
+  function priceTransfer(
+    from: Account,
+    to: Account,
+    fromMinor: bigint,
+    toMinor: bigint | null,
+    rate: string | null,
+  ): { toMinor: bigint; rate: string | null } {
+    if (from.currency === to.currency) return { toMinor: fromMinor, rate: null };
+    if (toMinor !== null) return { toMinor, rate: String(Number(toMinor) / Number(fromMinor)) };
+    const r = rate ?? seed.fxRates?.[`${from.currency}/${to.currency}`];
+    if (!r) throw new FxRateMissingError();
+    return {
+      toMinor: baseAmount(
+        { amountMinor: fromMinor, currency: from.currency, fxRate: r },
+        to.currency,
+      ).baseMinor,
+      rate: r,
+    };
+  }
+
+  function replaceTransfer(t: Transfer, next: Transfer): Transfer {
+    const list = transferHistory.get(t.id) ?? [];
+    list.push(t);
+    transferHistory.set(t.id, list);
+    transfers[transfers.indexOf(t)] = next;
+    return next;
+  }
+
+  return Object.assign(repo, {
+    households,
+    accounts,
+    categories,
+    transactions,
+    transfers,
+    budgets,
+  });
 }

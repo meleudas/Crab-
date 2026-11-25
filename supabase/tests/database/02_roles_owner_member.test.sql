@@ -12,7 +12,7 @@ select ok((select count(*) from public.categories where household_id = tests.id(
 select ok((select bool_and(is_system) from public.categories where household_id = tests.id('ha')), 'сід-категорії системні');
 select is((select base_currency::text || '/' || time_zone || '/' || locale from public.households where id = tests.id('ha')),
   'UAH/Europe/Kyiv/uk', 'налаштування household за замовчуванням');
-select throws_ok($$select public.create_household('x', 'y', 'EUR')$$, '23503', null, 'невідома валюта household відхиляється');
+select throws_ok($$select public.create_household('x', 'y', 'GBP')$$, '23503', null, 'невідома валюта household відхиляється');
 select throws_ok($$select public.create_household('x', 'y', 'UAH', 'Mars/Base')$$, '22023', null, 'невідома таймзона відхиляється');
 
 -- ---------- Запрошення ----------

@@ -4,9 +4,12 @@ import { useServices } from './services';
 
 export const keys = {
   accounts: (hid: string) => ['accounts', hid] as const,
+  netWorth: (hid: string) => ['netWorth', hid] as const,
   categories: (hid: string) => ['categories', hid] as const,
   transactions: (hid: string) => ['transactions', hid] as const,
+  transfers: (hid: string) => ['transfers', hid] as const,
   summary: (hid: string) => ['summary', hid] as const,
+  budgets: (hid: string) => ['budgets', hid] as const,
   members: (hid: string) => ['members', hid] as const,
 };
 
@@ -18,16 +21,26 @@ export function useAccounts(hid: string) {
   });
 }
 
+export function useNetWorth(hid: string) {
+  const services = useServices();
+  return useQuery({ queryKey: keys.netWorth(hid), queryFn: () => services.accounts.netWorth(hid) });
+}
+
 export function useCategories(hid: string) {
   const services = useServices();
   return useQuery({ queryKey: keys.categories(hid), queryFn: () => services.categories.list(hid) });
 }
 
-/** Після зміни транзакцій: список, зведення і баланси рахунків. */
+/** Після зміни транзакцій чи переказів: списки, зведення, баланси і бюджети. */
 export function invalidateMoney(queryClient: QueryClient, hid: string): Promise<unknown> {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: keys.transactions(hid) }),
-    queryClient.invalidateQueries({ queryKey: keys.summary(hid) }),
-    queryClient.invalidateQueries({ queryKey: keys.accounts(hid) }),
-  ]);
+  return Promise.all(
+    [
+      keys.transactions(hid),
+      keys.transfers(hid),
+      keys.summary(hid),
+      keys.accounts(hid),
+      keys.netWorth(hid),
+      keys.budgets(hid),
+    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
 }
