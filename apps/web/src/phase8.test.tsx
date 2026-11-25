@@ -1,8 +1,8 @@
 import { createMemoryLiveUpdates } from '@crab/core';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memoryServices, renderApp, seedHousehold } from './test/render';
+import { choose, memoryServices, renderApp, seedHousehold } from './test/render';
 
 const nb = (s: string | null | undefined) => (s ?? '').replace(/[\u00a0\u202f]/g, ' ');
 
@@ -43,7 +43,7 @@ describe('web: фаза 8 — аналітика', () => {
   it('сторінка «Аналітика»: підсумки, MoM, 5 графіків, продавці, наживо', async () => {
     const { services } = await seed();
     renderApp(services, '/analytics?m=2026-11');
-    expect(await screen.findByRole('heading', { name: 'Листопад 2026 р.' })).toBeTruthy();
+    expect(await screen.findByText('Листопад 2026 р.')).toBeTruthy();
     const nav = screen.getByRole('link', { name: 'Аналітика' });
     expect(nav.className).toContain('active');
     const expense = await screen.findByText('Витрати', { selector: '.stat span' });
@@ -82,21 +82,24 @@ describe('web: фаза 8 — аналітика', () => {
       openingBalance: '50',
     });
     renderApp(services, '/analytics?m=2026-11');
-    const select = await screen.findByLabelText('Валюта');
-    await waitFor(() => {
+    const select = await screen.findByRole('combobox', { name: 'Валюта' });
+    await waitFor(async () => {
+      await user.click(select);
+      const list = await screen.findByRole('listbox');
       expect(
-        within(select)
+        within(list)
           .getAllByRole('option')
           .map((o) => o.textContent),
-      ).toEqual(['Валюта: UAH (базова)', 'Валюта: USD', 'Валюта: EUR']);
+      ).toEqual(['UAHбазова', 'USD', 'EUR']);
+      await user.keyboard('{Escape}');
     });
-    await user.selectOptions(select, 'USD');
+    await choose(user, select, 'USD');
     await waitFor(() => {
       const stat = screen.getByText('Витрати', { selector: '.stat span' }).closest('.stat');
       expect(nb(stat?.textContent)).toMatch(/\$52\.50|52,50/);
     });
     expect(screen.getByText(/Суми перераховано в USD/)).toBeTruthy();
-    await user.selectOptions(select, 'EUR');
+    await choose(user, select, 'EUR');
     expect(nb((await screen.findByRole('alert')).textContent)).toContain(
       'Операцій без курсу до EUR: 5',
     );
@@ -107,29 +110,28 @@ describe('web: фаза 8 — аналітика', () => {
     const { services } = await seed();
     renderApp(services, '/analytics?m=2026-11');
     await screen.findByTestId('chart-cashflow');
-    await user.selectOptions(screen.getByLabelText('Видимість'), 'personal');
+    await user.click(screen.getByRole('button', { name: /^Фільтри/ }));
+    await choose(user, screen.getByLabelText('Видимість'), 'personal');
     await waitFor(() => {
       const stat = screen.getByText('Витрати', { selector: '.stat span' }).closest('.stat');
       expect(nb(stat?.textContent)).toMatch(/^Витрати600/);
     });
-    await user.selectOptions(screen.getByLabelText('Видимість'), '');
-    await user.selectOptions(screen.getByLabelText('Учасник'), 'Макс');
+    await choose(user, screen.getByLabelText('Видимість'), '');
+    await choose(user, screen.getByLabelText('Учасник'), 'Макс');
     await waitFor(() => {
       const stat = screen.getByText('Витрати', { selector: '.stat span' }).closest('.stat');
       expect(nb(stat?.textContent)).toMatch(/^Витрати2 100/);
     });
   });
 
-  it('дві швидкі зміни фільтрів не перетирають одна одну', async () => {
+  it('дві зміни фільтрів поспіль не перетирають одна одну', async () => {
+    const user = userEvent.setup();
     const { services, groceries } = await seed();
     renderApp(services, '/analytics?m=2026-11');
     await screen.findByTestId('chart-cashflow');
-    act(() => {
-      fireEvent.change(screen.getByLabelText('Категорія', { exact: true }), {
-        target: { value: groceries.id },
-      });
-      fireEvent.change(screen.getByLabelText('Видимість'), { target: { value: 'shared' } });
-    });
+    await user.click(screen.getByRole('button', { name: /^Фільтри/ }));
+    await choose(user, screen.getByLabelText('Категорія', { exact: true }), groceries.id);
+    await choose(user, screen.getByLabelText('Видимість'), 'shared');
     await waitFor(() => {
       const stat = screen.getByText('Витрати', { selector: '.stat span' }).closest('.stat');
       expect(nb(stat?.textContent)).toMatch(/^Витрати1 200/);

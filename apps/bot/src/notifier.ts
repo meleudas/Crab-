@@ -28,8 +28,8 @@ export interface NotifierDeps {
 export function budgetAlertText(line: BudgetLine): string {
   const name = line.category ? `«${line.category.name}»` : 'загальний';
   return line.status === 'exceeded'
-    ? `🚨 Бюджет ${name} перевищено: ${T.money(line.spent)} з ${T.money(line.limit)}.`
-    : `⚠️ Бюджет ${name}: використано ${String(Math.round(line.usedPct))}% (${T.money(line.spent)} з ${T.money(line.limit)}).`;
+    ? `🚨 Ліміт ${name} перевищено: ${T.money(line.spent)} з ${T.money(line.limit)}.`
+    : `⚠️ Ліміт ${name}: використано ${String(Math.round(line.usedPct))}% (${T.money(line.spent)} з ${T.money(line.limit)}).`;
 }
 
 /** Рядки бюджету, що потребують алерту: спершу перевищені. */

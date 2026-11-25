@@ -14,6 +14,7 @@ import { errorMessage, useI18n } from '../i18n';
 import { moneyInputValue } from '../lib/format';
 import { useServices } from '../lib/services';
 import { ErrorBanner, Field } from './Field';
+import { Select, categoryOptions } from './ui/Select';
 
 interface Props {
   household: Household;
@@ -135,18 +136,11 @@ export function TransactionForm({
           />
         </Field>
         <Field label={t('tx.account')} error={fieldError('accountId')}>
-          <select
+          <Select
             value={accountId}
-            onChange={(e) => {
-              setAccountId(e.target.value);
-            }}
-          >
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} · {a.currency}
-              </option>
-            ))}
-          </select>
+            onChange={setAccountId}
+            options={accounts.map((a) => ({ value: a.id, label: a.name, hint: a.currency }))}
+          />
         </Field>
       </div>
       {foreign && (
@@ -169,24 +163,14 @@ export function TransactionForm({
       )}
       <div className="row">
         <Field label={t('tx.category')} error={fieldError('categoryId')}>
-          <select
+          <Select
             value={categoryId}
-            onChange={(e) => {
-              setCategoryId(e.target.value);
-            }}
-          >
-            <option value="">{t('common.none')}</option>
-            {tree.map((root) => (
-              <optgroup key={root.id} label={`${root.icon ?? ''} ${root.name}`.trim()}>
-                <option value={root.id}>{root.name}</option>
-                {root.children.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    — {c.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            onChange={setCategoryId}
+            placeholder={t('tx.noCategory')}
+            clearable
+            searchable
+            options={categoryOptions(tree)}
+          />
         </Field>
         <Field label={t('tx.date')} error={fieldError('localDate')}>
           <input

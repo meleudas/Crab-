@@ -171,7 +171,7 @@ describe('введення витрат', () => {
     await h.svc.budgets.set({ householdId: h.hid, categoryId: h.food.id, amount: '100' });
     await h.say('кава 90');
     const saved = await h.click('✅ Зберегти');
-    expect(saved?.text).toContain('⚠️ Бюджет «Їжа»: використано 90%');
+    expect(saved?.text).toContain('⚠️ Ліміт «Їжа»: використано 90%');
   });
 });
 
@@ -271,7 +271,7 @@ describe('команди', () => {
     const other = await h.svc.households.create({ name: 'Дача', displayName: 'Макс' });
     await h.svc.households.switchTo(h.hid);
     const list = await h.say('/household');
-    expect(list?.text).toContain('Поточний household: Сімʼя');
+    expect(list?.text).toContain('Поточний бюджет: Сімʼя');
     await h.click('Дача');
     expect((await h.svc.households.current())?.id).toBe(other);
   });

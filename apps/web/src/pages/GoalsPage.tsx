@@ -9,6 +9,9 @@ import { fmtDate, fmtMoney, moneyInputValue } from '../lib/format';
 import { useHousehold } from '../lib/household';
 import { keys } from '../lib/queries';
 import { useServices } from '../lib/services';
+import { Select } from '../components/ui/Select';
+import { EmptyState, PageHeader } from '../components/ui/primitives';
+import { Target } from 'lucide-react';
 
 interface GoalForm {
   name: string;
@@ -74,6 +77,7 @@ export function GoalsPage() {
 
   return (
     <div className="page">
+      <PageHeader title={t('nav.goals')} subtitle={t('goals.subtitle')} />
       <div className="grid-2">
         <section className="card" aria-label={t('goals.title')}>
           <h2>{t('goals.title')}</h2>
@@ -88,7 +92,7 @@ export function GoalsPage() {
             </p>
           )}
           {data?.goals.length === 0 ? (
-            <p className="empty">{t('goals.empty')}</p>
+            <EmptyState icon={<Target size={28} />} title={t('goals.empty')} />
           ) : (
             <ul className="goals">
               {data?.goals.map((v) => (
@@ -196,18 +200,13 @@ export function GoalsPage() {
               />
             </Field>
             <Field label={t('goals.priority')} error={fieldError('priority')}>
-              <select
+              <Select
                 value={form.priority}
-                onChange={(e) => {
-                  set('priority', e.target.value);
+                onChange={(v) => {
+                  set('priority', v);
                 }}
-              >
-                {['1', '2', '3', '4', '5'].map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
+                options={['1', '2', '3', '4', '5'].map((p) => ({ value: p, label: p }))}
+              />
             </Field>
           </div>
           <Field label={t('goals.deadline')} error={fieldError('deadline')}>

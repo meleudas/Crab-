@@ -54,10 +54,10 @@ describe('web: фаза 9 — порадник', () => {
     await user.type(input, 'Постав бюджет на таксі 1500');
     await user.click(screen.getByRole('button', { name: 'Запитати' }));
     const card = await screen.findByRole('group', { name: 'Пропозиція порадника' });
-    expect(nb(card.textContent)).toContain('Ліміт бюджету «Таксі» на листопад 2026: 1 500 грн');
+    expect(nb(card.textContent)).toContain('Ліміт «Таксі» на листопад 2026: 1 500 грн');
     expect(await services.budgets.list(hid)).toHaveLength(0);
     await user.click(within(card).getByRole('button', { name: '✅ Підтвердити' }));
-    expect(await screen.findByText(/^Бюджет збережено: Ліміт бюджету «Таксі»/)).toBeTruthy();
+    expect(await screen.findByText(/^Ліміт збережено: Ліміт «Таксі»/)).toBeTruthy();
     await waitFor(() => {
       expect(screen.queryByRole('group', { name: 'Пропозиція порадника' })).toBeNull();
     });
@@ -81,9 +81,9 @@ describe('web: фаза 9 — порадник', () => {
     );
     await user.type(await screen.findByLabelText('Ваше питання'), 'Скільки на таксі?');
     await user.click(screen.getByRole('button', { name: 'Запитати' }));
-    expect(await screen.findByText(/^Денний ліміт AI household вичерпано/)).toBeTruthy();
+    expect(await screen.findByText(/^Денний ліміт AI бюджету вичерпано/)).toBeTruthy();
     expect(nb(screen.getAllByTestId('advisor-message')[1]?.textContent)).toContain(
-      'Денний ліміт AI для household вичерпано',
+      'Денний ліміт AI для бюджету вичерпано',
     );
     unmount();
 

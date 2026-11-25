@@ -13,6 +13,7 @@ import { LiveUpdatesProvider } from './lib/live';
 import { ServicesProvider } from './lib/services';
 import { createBrowserClient } from './lib/supabase';
 import './styles.css';
+import './ui.css';
 
 const client = createBrowserClient();
 const services = createFinanceServices(createSupabaseFinanceRepository(client));

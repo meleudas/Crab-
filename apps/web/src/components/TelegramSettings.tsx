@@ -5,8 +5,9 @@ import { useHousehold } from '../lib/household';
 import { useAccounts, useCategories } from '../lib/queries';
 import { useServices } from '../lib/services';
 import { ErrorBanner, Field } from './Field';
+import { Select } from './ui/Select';
 
-const telegramKey = ['telegram'] as const;
+export const telegramKey = ['telegram'] as const;
 const settingsKey = (hid: string) => ['memberSettings', hid] as const;
 const rulesKey = (hid: string) => ['categoryRules', hid] as const;
 
@@ -52,7 +53,7 @@ export function TelegramSettings({ botUsername }: { botUsername: string | undefi
   const error = create.error ?? unlink.error ?? setDefault.error ?? setPrefs.error;
 
   return (
-    <section className="card" aria-label={t('telegram.title')}>
+    <section className="card" id="telegram" aria-label={t('telegram.title')}>
       <h2>{t('telegram.title')}</h2>
       {linked ? (
         <p>
@@ -103,22 +104,21 @@ export function TelegramSettings({ botUsername }: { botUsername: string | undefi
         <p className="muted small">{t('telegram.notConfigured')}</p>
       )}
       <Field label={t('telegram.defaultAccount')}>
-        <select
+        <Select
           value={settings.data?.defaultAccountId ?? ''}
           disabled={!settings.data}
-          onChange={(e) => {
-            setDefault.mutate(e.target.value === '' ? null : e.target.value);
+          onChange={(v) => {
+            setDefault.mutate(v === '' ? null : v);
           }}
-        >
-          <option value="">{t('telegram.firstAccount')}</option>
-          {active.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.currency === household.settings.baseCurrency
-                ? a.name
-                : `${a.name} (${a.currency})`}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: t('telegram.firstAccount') },
+            ...active.map((a) => ({
+              value: a.id,
+              label: a.name,
+              hint: a.currency === household.settings.baseCurrency ? undefined : a.currency,
+            })),
+          ]}
+        />
       </Field>
       <p className="muted small">{t('telegram.defaultAccountHint')}</p>
       <PrefToggle

@@ -11,6 +11,7 @@ import { errorMessage, useI18n } from '../i18n';
 import { householdsKey, useHousehold, useHouseholds } from '../lib/household';
 import { keys } from '../lib/queries';
 import { useServices } from '../lib/services';
+import { PageHeader } from '../components/ui/primitives';
 
 export function SettingsPage() {
   const { t, locale } = useI18n();
@@ -62,7 +63,7 @@ export function SettingsPage() {
 
   return (
     <div className="page">
-      <h1>{t('settings.title')}</h1>
+      <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
       <div className="grid-2">
         <form
           className="card"

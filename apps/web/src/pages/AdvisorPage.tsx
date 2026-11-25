@@ -10,6 +10,7 @@ import { AdvisorRateLimitedError, AdvisorUnavailableError, useAdvisorClient } fr
 import { useHousehold } from '../lib/household';
 import { keys } from '../lib/queries';
 import { useServices } from '../lib/services';
+import { PageHeader } from '../components/ui/primitives';
 
 const SUGGESTIONS: readonly MessageKey[] = [
   'advisor.q.month',
@@ -165,23 +166,23 @@ export function AdvisorPage() {
 
   return (
     <div className="page advisor">
-      <div className="page-head">
-        <div>
-          <h1>{t('advisor.title')}</h1>
-          <p className="muted">{t('advisor.hint')}</p>
-        </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              clear.mutate();
-            }}
-          >
-            {t('advisor.clear')}
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title={t('advisor.title')}
+        subtitle={t('advisor.hint')}
+        actions={
+          messages.length > 0 && (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                clear.mutate();
+              }}
+            >
+              {t('advisor.clear')}
+            </button>
+          )
+        }
+      />
       {capped && (
         <p className="banner warning" role="status">
           {t('advisor.capped')} <Link to="/analytics">{t('nav.analytics')}</Link>

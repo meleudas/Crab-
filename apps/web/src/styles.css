@@ -135,69 +135,6 @@ fieldset {
   margin: 0;
 }
 
-.app {
-  min-height: 100vh;
-}
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 10px 24px;
-  background: var(--card);
-  border-bottom: 1px solid var(--line);
-  position: sticky;
-  top: 0;
-  z-index: 5;
-}
-.brand {
-  font-weight: 700;
-  font-size: 1.1rem;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.switcher select {
-  min-width: 200px;
-  font-weight: 600;
-}
-.tabs {
-  display: flex;
-  gap: 4px;
-}
-.tabs a {
-  padding: 8px 12px;
-  border-radius: 8px;
-  text-decoration: none;
-  color: var(--muted);
-}
-.tabs a.active {
-  background: #fdece6;
-  color: var(--accent);
-  font-weight: 600;
-}
-.topbar-right {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.content {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 24px;
-}
-
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
 .card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -222,12 +159,9 @@ fieldset {
   gap: 18px;
   align-items: start;
 }
-@media (max-width: 860px) {
+@media (max-width: 1023px) {
   .grid-2 {
     grid-template-columns: 1fr;
-  }
-  .topbar {
-    flex-wrap: wrap;
   }
 }
 .row {
@@ -298,17 +232,6 @@ fieldset {
   margin-left: 6px;
 }
 
-.month-nav {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.month-nav button {
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  font-size: 1.2rem;
-}
 .summary-cards {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -448,24 +371,6 @@ fieldset {
 }
 .segmented button.active.income {
   color: var(--income);
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgb(16 24 40 / 45%);
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  z-index: 20;
-}
-.modal {
-  background: var(--card);
-  border-radius: var(--radius);
-  padding: 22px;
-  width: min(560px, 100%);
-  max-height: 92vh;
-  overflow: auto;
 }
 
 .toasts {
@@ -983,19 +888,6 @@ table.data td.num {
 .live-dot.offline {
   color: var(--danger);
 }
-@media (max-width: 1480px) {
-  /* 10 вкладок + індикатор «наживо»: email у шапці ховаємо, щоб не обрізалась кнопка «Вийти» */
-  .topbar-right .muted.small {
-    display: none;
-  }
-  .tabs a {
-    padding: 8px 8px;
-  }
-  .topbar {
-    flex-wrap: wrap;
-  }
-}
-
 /* ---------- Фаза 9: порадник ---------- */
 .advisor {
   max-width: 860px;
@@ -1103,13 +995,6 @@ table.data td.num {
   gap: 8px;
   align-items: center;
   margin-top: 12px;
-}
-.confirm-email input[inputmode='numeric'] {
-  letter-spacing: 0.4em;
-  font-size: 1.25rem;
-  font-variant-numeric: tabular-nums;
-  width: 10ch;
-  text-align: center;
 }
 .confirm-page {
   display: grid;

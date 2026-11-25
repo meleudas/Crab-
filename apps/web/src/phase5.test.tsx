@@ -11,7 +11,7 @@ describe('web: фаза 5 у налаштуваннях Telegram', () => {
     renderApp(services, '/settings');
     const section = await screen.findByRole('region', { name: 'Telegram-бот' });
     const box = within(section).getByLabelText<HTMLInputElement>(
-      'Алерти бюджетів і зміни цін підписок у Telegram',
+      'Сповіщення про ліміти і зміни цін підписок у Telegram',
     );
     await waitFor(() => {
       expect(box.disabled).toBe(false);

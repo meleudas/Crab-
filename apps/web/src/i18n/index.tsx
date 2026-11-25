@@ -1,4 +1,4 @@
-import { ConfirmationError, DomainError, ValidationError } from '@crab/core';
+import { ConfirmationError, DomainError, ValidationError, applyTerms } from '@crab/core';
 import { type ReactNode, createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { en } from './en';
 import { type MessageKey, uk } from './uk';
@@ -22,11 +22,28 @@ export function translate(
   key: MessageKey,
   params?: Record<string, string | number>,
 ): string {
-  const template = DICTIONARIES[locale][key];
+  const template = applyTerms(DICTIONARIES[locale][key], locale);
   if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in params ? String(params[name]) : match,
-  );
+  return template
+    .replace(
+      /\{(\w+)\|([^|}]*)\|([^|}]*)\|([^|}]*)\}/g,
+      (match, name: string, ...forms: string[]) =>
+        name in params ? (forms[pluralIndex(locale, Number(params[name]))] ?? match) : match,
+    )
+    .replace(/\{(\w+)\}/g, (match, name: string) =>
+      name in params ? String(params[name]) : match,
+    );
+}
+
+/** Форма множини: 0 — «один», 1 — «кілька», 2 — «багато» (`{n|учасник|учасники|учасників}`). */
+export function pluralIndex(locale: Locale, n: number): 0 | 1 | 2 {
+  const abs = Math.abs(Math.trunc(n));
+  if (locale === 'en') return abs === 1 ? 0 : 2;
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  if (mod10 === 1 && mod100 !== 11) return 0;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 1;
+  return 2;
 }
 
 export function I18nProvider({

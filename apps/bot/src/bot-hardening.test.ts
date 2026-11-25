@@ -49,7 +49,7 @@ describe('фаза 10: hardening бота', () => {
     const before = h.tg.messages.length;
     const warned = await h.say('/today');
     expect(plain(warned?.text ?? '')).toBe(
-      '⏳ Забагато повідомлень від вашого household за кілька хвилин. Я відповім знову за 5 хв — нічого не загублено, просто повторіть.',
+      '⏳ Забагато повідомлень від вашого бюджету за кілька хвилин. Я відповім знову за 5 хв — нічого не загублено, просто повторіть.',
     );
     await h.say('кава 65');
     expect(h.tg.messages.length).toBe(before + 1); // друге понад ліміт — мовчки
@@ -62,9 +62,7 @@ describe('фаза 10: hardening бота', () => {
     await h.link();
     for (let i = 0; i < RATE_LIMITS.ai.limit; i++) await h.svc.households.consumeRate(h.hid, 'ai');
     const adv = await h.say('Скільки витратили на таксі цього місяця?');
-    expect(plain(adv?.text ?? '')).toMatch(
-      /^⏳ Забагато AI-запитів від вашого household за годину/,
-    );
+    expect(plain(adv?.text ?? '')).toMatch(/^⏳ Забагато AI-запитів від вашого бюджету за годину/);
     expect(ai.chats).toHaveLength(0);
     const v = await h.voice('v1');
     expect(plain(v?.text ?? '')).toMatch(/^⏳ Забагато AI-запитів/);
@@ -90,7 +88,7 @@ describe('фаза 10: hardening бота', () => {
     await session.llmCalls.record(h.hid, [call(0.25)]);
     await h.bot.notifier.drain();
     expect(plain(h.tg.messages.at(-1)?.text ?? '')).toBe(
-      '💸 AI-витрати household «Сімʼя» сьогодні: $0.55 з $1.00 денного ліміту (50%).\nЛіміт змінює owner у web → Налаштування → AI-розпізнавання.',
+      '💸 AI-витрати бюджету «Сімʼя» сьогодні: $0.55 з $1.00 денного ліміту (50%).\nЛіміт змінює owner у web → Налаштування → AI-розпізнавання.',
     );
     // одразу 80 → 100: одне повідомлення про найвищий поріг
     await session.llmCalls.record(h.hid, [call(0.5)]);
@@ -99,9 +97,7 @@ describe('фаза 10: hardening бота', () => {
     await h.bot.notifier.drain();
     const texts = h.tg.messages.slice(1).map((m) => plain(m.text));
     expect(texts).toHaveLength(2);
-    expect(texts[1]).toMatch(
-      /^⛔ Денний ліміт AI household «Сімʼя» вичерпано: \$1\.05 з \$1\.00\./,
-    );
+    expect(texts[1]).toMatch(/^⛔ Денний ліміт AI бюджету «Сімʼя» вичерпано: \$1\.05 з \$1\.00\./);
     expect(h.mem.queue.filter((j) => j.kind === 'ai_cost_alert')).toHaveLength(2);
     expect(h.mem.llmCalls[0]?.error).toBe('ungrounded: ‹сума›, «‹назва›»');
     const file = process.env.BOT_COST_FILE_P10;

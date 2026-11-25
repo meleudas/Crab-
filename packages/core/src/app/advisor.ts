@@ -164,7 +164,7 @@ export function createAdvisorService(repo: FinanceRepository, clock: () => Insta
           currency: base,
           monthKey,
         },
-        summary: `Ліміт бюджету ${what} на ${advisorMonthName(monthKey)}: ${formatMoney(amount, { locale: 'uk', fraction: 'auto' })}`,
+        summary: `Ліміт ${what} на ${advisorMonthName(monthKey)}: ${formatMoney(amount, { locale: 'uk', fraction: 'auto' })}`,
       });
     },
 

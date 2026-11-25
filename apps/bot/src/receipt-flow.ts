@@ -258,7 +258,7 @@ export function createReceiptFlow(deps: ReceiptFlowDeps) {
     if (accounts.length === 0) {
       await telegram.sendMessage({
         chat_id: ctx.chatId,
-        text: 'Спершу додайте рахунок у web-застосунку Crab.',
+        text: 'Спершу додайте рахунок у web-застосунку Crabs.',
       });
       return;
     }

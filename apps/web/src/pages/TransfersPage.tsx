@@ -10,6 +10,9 @@ import { useHousehold } from '../lib/household';
 import { invalidateMoney, keys, useAccounts } from '../lib/queries';
 import { displayRate } from '@crab/core';
 import { useServices } from '../lib/services';
+import { Select } from '../components/ui/Select';
+import { EmptyState, Modal, PageHeader } from '../components/ui/primitives';
+import { ArrowLeftRight } from 'lucide-react';
 
 export function TransfersPage() {
   const { t, locale } = useI18n();
@@ -67,51 +70,54 @@ export function TransfersPage() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <MonthNav
-          month={month}
-          startDay={startDay}
-          onChange={(key) => {
-            setParam('m', key);
-          }}
-        />
-        <button
-          type="button"
-          className="primary"
-          disabled={!canTransfer}
-          title={canTransfer ? undefined : t('transfers.needTwo')}
-          onClick={() => {
-            setEditing('new');
-          }}
-        >
-          {t('transfers.add')}
-        </button>
-      </div>
+      <PageHeader
+        title={t('nav.transfers')}
+        subtitle={t('transfers.subtitle')}
+        actions={
+          <>
+            <MonthNav
+              month={month}
+              startDay={startDay}
+              onChange={(key) => {
+                setParam('m', key);
+              }}
+            />
+            <button
+              type="button"
+              className="primary"
+              disabled={!canTransfer}
+              title={canTransfer ? undefined : t('transfers.needTwo')}
+              onClick={() => {
+                setEditing('new');
+              }}
+            >
+              {t('transfers.add')}
+            </button>
+          </>
+        }
+      />
 
       <section className="card">
         <div className="filters single">
-          <select
+          <Select
             aria-label={t('filters.account')}
             value={accountId}
-            onChange={(e) => {
-              setParam('account', e.target.value);
+            onChange={(v) => {
+              setParam('account', v);
             }}
-          >
-            <option value="">
-              {t('filters.account')}: {t('common.all')}
-            </option>
-            {(accounts.data ?? []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
+            placeholder={t('filters.allAccounts')}
+            clearable
+            options={(accounts.data ?? []).map((a) => ({ value: a.id, label: a.name }))}
+          />
         </div>
         <p className="muted small">{t('transfers.notInSummary')}</p>
         {list.isLoading ? (
           <p className="muted">{t('common.loading')}</p>
         ) : items.length === 0 ? (
-          <p className="empty">{canTransfer ? t('transfers.empty') : t('transfers.needTwo')}</p>
+          <EmptyState
+            icon={<ArrowLeftRight size={28} />}
+            title={canTransfer ? t('transfers.empty') : t('transfers.needTwo')}
+          />
         ) : (
           <ul className="tx-list flat">
             {items.map((tr) => {
@@ -169,20 +175,16 @@ export function TransfersPage() {
         )}
       </section>
 
-      {editing && accounts.data && (
-        <div
-          className="modal-backdrop"
-          onClick={() => {
-            setEditing(null);
-          }}
-        >
-          <div
-            className="modal"
-            role="dialog"
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
+      <Modal
+        open={Boolean(editing && accounts.data)}
+        onOpenChange={(o) => {
+          if (!o) setEditing(null);
+        }}
+        title={t('transfers.new')}
+        hideTitle
+      >
+        {editing && accounts.data && (
+          <>
             <TransferForm
               household={household}
               accounts={accounts.data}
@@ -203,9 +205,9 @@ export function TransfersPage() {
                 });
               }}
             />
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

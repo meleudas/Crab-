@@ -29,10 +29,10 @@ export const ASK_HELP = [
   'Запитайте порадника про свої фінанси, наприклад:',
   '• /ask скільки ми витратили на кафе цього місяця?',
   '• чому зросли витрати на продукти?',
-  '• як справи з бюджетами?',
-  '• постав бюджет на таксі 1500',
+  '• як справи з лімітами?',
+  '• постав ліміт на таксі 1500',
   '',
-  'Числа беру лише з ваших даних і завжди називаю період та фільтри. Бюджет чи ціль створю тільки після вашого «✅ Підтвердити».',
+  'Числа беру лише з ваших даних і завжди називаю період та фільтри. Ліміт чи ціль створю тільки після вашого «✅ Підтвердити».',
 ].join('\n');
 
 const TELEGRAM_LIMIT = 4000;
@@ -108,7 +108,7 @@ export function createAdvisorFlow(deps: AdvisorFlowDeps) {
       if (op === 'ok') {
         const a = await ctx.services.advisor.confirm(hid, actionId);
         line = `✅ Збережено: ${a.summary}`;
-        notice = a.kind === 'budget' ? 'Бюджет збережено' : 'Ціль створено';
+        notice = a.kind === 'budget' ? 'Ліміт збережено' : 'Ціль створено';
       } else {
         const a = await ctx.services.advisor.cancel(hid, actionId);
         line = `❌ Скасовано: ${a.summary}`;
@@ -117,7 +117,7 @@ export function createAdvisorFlow(deps: AdvisorFlowDeps) {
     } catch (error) {
       if (error instanceof ConflictError) return 'Цю пропозицію вже вирішено.';
       if (error instanceof NotFoundError) return 'Пропозицію не знайдено.';
-      if (error instanceof ValidationError) return 'Не вдалося зберегти: перевірте дані в Crab.';
+      if (error instanceof ValidationError) return 'Не вдалося зберегти: перевірте дані в Crabs.';
       throw error;
     }
     const message = q.message;
