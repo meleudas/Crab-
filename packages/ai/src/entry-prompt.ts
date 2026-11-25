@@ -10,7 +10,7 @@ const nullable = (type: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-/** JSON Schema відповіді (OpenAI structured output, strict: усі поля обовʼязкові, null — «не знаю»). */
+/** JSON Schema відповіді (structured output, strict: усі поля обовʼязкові, null — «не знаю»). */
 export const ENTRY_SCHEMA: Readonly<Record<string, unknown>> = {
   type: 'object',
   additionalProperties: false,

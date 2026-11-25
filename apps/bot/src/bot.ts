@@ -70,7 +70,7 @@ export interface BotDeps {
   };
   /** Годинник для «сьогодні» (тести). */
   readonly clock?: () => InstantInput;
-  /** AI-провайдер (OpenAI); null — лише правила, голосові недоступні. */
+  /** AI-провайдер (OpenRouter); null — лише правила, голосові недоступні. */
   readonly ai?: AiProvider | null;
   /** Алерти бюджетів; за замовчуванням — поверх того ж backend і telegram. */
   readonly notifier?: BudgetNotifier;

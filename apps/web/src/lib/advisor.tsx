@@ -3,7 +3,7 @@ import type { CrabSupabaseClient } from '@crab/supabase';
 import { type ReactNode, createContext, useContext } from 'react';
 
 /**
- * Фаза 9: веб-порадник. Питання йде в Edge Function «advisor» з JWT користувача (ключ OpenAI —
+ * Фаза 9: веб-порадник. Питання йде в Edge Function «advisor» з JWT користувача (ключ OpenRouter —
  * лише на сервері); історію, дії й підтвердження веб читає й пише сам через сервіси ядра (RLS).
  */
 export interface AdvisorClient {

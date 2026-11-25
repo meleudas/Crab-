@@ -1,8 +1,8 @@
 // Eval порадника: `pnpm --filter @crab/ai eval:advisor` — скриптова модель (без ключа) і
-// справжня модель OPENAI_ADVISOR_MODEL, якщо задано OPENAI_API_KEY.
+// справжня модель AI_ADVISOR_MODEL, якщо задано OPENROUTER_API_KEY.
 import { scriptedAdvisorReply } from '../advisor/scripted.js';
 import { createFakeAiProvider } from '../fake.js';
-import { OPENAI_DEFAULT_ADVISOR_MODEL, createOpenAiProvider } from '../openai.js';
+import { OPENROUTER_DEFAULT_ADVISOR_MODEL, createOpenRouterProvider } from '../openrouter.js';
 import type { AiProvider } from '../provider.js';
 import { type AdvisorEvalReport, evaluateAdvisor } from './advisor.js';
 
@@ -22,13 +22,13 @@ function print(title: string, r: AdvisorEvalReport): boolean {
 
 const scripted: AiProvider = createFakeAiProvider({ chatFallback: scriptedAdvisorReply });
 let ok = print('Скриптова модель (без ключа)', await evaluateAdvisor(scripted));
-const key = process.env.OPENAI_API_KEY;
+const key = process.env.OPENROUTER_API_KEY;
 if (key) {
-  const model = process.env.OPENAI_ADVISOR_MODEL ?? OPENAI_DEFAULT_ADVISOR_MODEL;
-  const provider = createOpenAiProvider({ apiKey: key, advisorModel: model });
-  ok = print(`OpenAI (${model})`, await evaluateAdvisor(provider)) && ok;
+  const model = process.env.AI_ADVISOR_MODEL ?? OPENROUTER_DEFAULT_ADVISOR_MODEL;
+  const provider = createOpenRouterProvider({ apiKey: key, advisorModel: model });
+  ok = print(`OpenRouter (${model})`, await evaluateAdvisor(provider)) && ok;
 } else {
-  console.log('\nOPENAI_API_KEY не задано — прогін справжньої моделі пропущено.');
+  console.log('\nOPENROUTER_API_KEY не задано — прогін справжньої моделі пропущено.');
 }
 console.log(
   ok ? '\n✅ 0 вигаданих чисел, період і фільтри в кожній відповіді' : '\n❌ Є порушення',

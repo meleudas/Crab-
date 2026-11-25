@@ -85,8 +85,8 @@ export function evaluateHealth(
   }
   if (options.aiConfigured !== undefined)
     checks.ai = options.aiConfigured
-      ? { status: 'ok', detail: 'ключ OpenAI задано' }
-      : { status: 'warn', detail: 'OPENAI_API_KEY не задано — AI вимкнено' };
+      ? { status: 'ok', detail: 'ключ OpenRouter задано' }
+      : { status: 'warn', detail: 'OPENROUTER_API_KEY не задано — AI вимкнено' };
   const statuses = Object.values(checks).map((c) => c.status);
   return {
     status: statuses.includes('fail') ? 'fail' : statuses.includes('warn') ? 'degraded' : 'ok',

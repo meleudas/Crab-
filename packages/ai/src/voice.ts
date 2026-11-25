@@ -24,7 +24,7 @@ export function voicePrompt(accounts: readonly Account[], categories: readonly C
   );
 }
 
-/** Голос → текст через провайдера (OpenAI transcription). Помилка не кидається — повертається. */
+/** Голос → текст через провайдера (OpenRouter chat + input_audio). Помилка не кидається — повертається. */
 export async function transcribeVoice(
   provider: AiProvider,
   input: {
@@ -58,7 +58,12 @@ export async function transcribeVoice(
       model: res.model,
       status: res.text ? 'ok' : 'invalid',
       error: res.text ? null : 'empty transcript',
-      costUsd: provider.estimateCostUsd(res.model, { audioSeconds: input.durationSec }),
+      inputTokens: res.usage?.inputTokens ?? null,
+      outputTokens: res.usage?.outputTokens ?? null,
+      costUsd: provider.estimateCostUsd(res.model, {
+        audioSeconds: input.durationSec,
+        ...(res.usage ?? {}),
+      }),
       latencyMs: Math.max(0, Math.round(now() - started)),
     };
     const text = res.text.trim();

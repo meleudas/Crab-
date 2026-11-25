@@ -9,9 +9,9 @@ const env = (name: string) => process.env[name];
 async function main() {
   const { bot, telegram, logger } = botFromEnv(env);
   console.log(
-    process.env.OPENAI_API_KEY
-      ? 'AI: OpenAI (розбір тексту, голосові, фото чеків)'
-      : 'AI: вимкнено (немає OPENAI_API_KEY) — лише правила, без голосових і чеків',
+    process.env.OPENROUTER_API_KEY
+      ? 'AI: OpenRouter (розбір тексту, голосові, фото чеків)'
+      : 'AI: вимкнено (немає OPENROUTER_API_KEY) — лише правила, без голосових і чеків',
   );
   const mode = process.env.BOT_MODE ?? 'polling';
   if (mode === 'webhook') {

@@ -6,8 +6,8 @@ import { evalFixture } from './eval/fixture.js';
 import { EVAL_HOLDOUT, EVAL_PHRASES, type EvalPhrase } from './eval/phrases.js';
 import { evaluateParser } from './eval/run.js';
 import { createFakeAiProvider } from './fake.js';
-import { createOpenAiProvider } from './openai.js';
-import { openAiCostUsd } from './pricing.js';
+import { audioFormat, createOpenRouterProvider, extractJsonText } from './openrouter.js';
+import { estimateAiCostUsd } from './pricing.js';
 import { AiProviderError, type JsonCompletionRequest } from './provider.js';
 import { transcribeVoice } from './voice.js';
 
@@ -324,24 +324,26 @@ describe('eval (SPEC: ≥85% на 50 фразах)', () => {
   });
 });
 
-describe('OpenAI provider (fake fetch, без ключа)', () => {
-  function fakeFetch(status: number, body: unknown) {
+describe('OpenRouter provider (fake fetch, без ключа)', () => {
+  function fakeFetch(status: number, body: unknown, headers?: HeadersInit) {
     const calls: { url: string; init: RequestInit }[] = [];
     const fn: typeof fetch = (url, init) => {
       const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
       calls.push({ url: href, init: init ?? {} });
-      return Promise.resolve(new Response(JSON.stringify(body), { status }));
+      return Promise.resolve(
+        new Response(JSON.stringify(body), headers ? { status, headers } : { status }),
+      );
     };
     return { fn, calls };
   }
 
-  it('sends a strict json_schema request at temperature 0', async () => {
+  it('sends a strict json_schema request at temperature 0 with OpenRouter headers and usage', async () => {
     const f = fakeFetch(200, {
-      model: 'gpt-4o-mini-2024-07-18',
+      model: 'openai/gpt-4o-mini',
       choices: [{ message: { content: '{"a":1}' } }],
-      usage: { prompt_tokens: 900, completion_tokens: 60 },
+      usage: { prompt_tokens: 900, completion_tokens: 60, cost: 0.000171 },
     });
-    const p = createOpenAiProvider({ apiKey: 'sk-test', fetch: f.fn });
+    const p = createOpenRouterProvider({ apiKey: 'sk-or-test', fetch: f.fn });
     const res = await p.completeJson({
       purpose: 'parse_entry',
       system: 's',
@@ -351,19 +353,79 @@ describe('OpenAI provider (fake fetch, без ключа)', () => {
     });
     expect(res).toEqual({
       content: '{"a":1}',
-      model: 'gpt-4o-mini-2024-07-18',
-      usage: { inputTokens: 900, outputTokens: 60 },
+      model: 'openai/gpt-4o-mini',
+      usage: { inputTokens: 900, outputTokens: 60, costUsd: 0.000171 },
     });
     const call = f.calls[0];
-    expect(call?.url).toBe('https://api.openai.com/v1/chat/completions');
+    expect(call?.url).toBe('https://openrouter.ai/api/v1/chat/completions');
     const body = JSON.parse(call?.init.body as string) as Record<string, unknown>;
     expect(body).toMatchObject({
-      model: 'gpt-4o-mini',
+      model: 'openai/gpt-4o-mini',
       temperature: 0,
+      usage: { include: true },
       response_format: { type: 'json_schema', json_schema: { name: 'x', strict: true } },
     });
-    expect((call?.init.headers as Record<string, string>).authorization).toBe('Bearer sk-test');
+    const headers = call?.init.headers as Record<string, string>;
+    expect(headers.authorization).toBe('Bearer sk-or-test');
+    expect(headers['X-Title']).toBe('Crab');
+    expect(headers['X-OpenRouter-Title']).toBe('Crab');
+    expect(headers['HTTP-Referer']).toBe('https://github.com/meleudas/Crab-');
     expect(p.estimateCostUsd(res.model, res.usage)).toBeCloseTo(0.000171, 6);
+  });
+
+  it('prefers usage.cost over the fallback price table', () => {
+    expect(
+      estimateAiCostUsd('openai/gpt-4o-mini', {
+        inputTokens: 1_000_000,
+        outputTokens: 0,
+        costUsd: 0.01,
+      }),
+    ).toBe(0.01);
+    expect(
+      estimateAiCostUsd('openai/gpt-4o-mini', { inputTokens: 900, outputTokens: 60 }),
+    ).toBeCloseTo(0.000171, 6);
+    expect(estimateAiCostUsd('unknown-model', { inputTokens: 1000 })).toBe(0);
+  });
+
+  it('falls back to json_object then raw text when json_schema is rejected', async () => {
+    const calls: string[] = [];
+    let n = 0;
+    const fetchFn: typeof fetch = (_url, init) => {
+      n += 1;
+      const raw = init?.body;
+      const body = JSON.parse(typeof raw === 'string' ? raw : '{}') as {
+        response_format?: { type?: string };
+      };
+      calls.push(body.response_format?.type ?? 'none');
+      if (n === 1) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { message: 'json_schema not supported' } }), {
+            status: 400,
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            model: 'openai/gpt-4o-mini',
+            choices: [{ message: { content: 'Here is the data:\n```json\n{"a":2}\n```' } }],
+            usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.00001 },
+          }),
+          { status: 200 },
+        ),
+      );
+    };
+    const p = createOpenRouterProvider({ apiKey: 'k', fetch: fetchFn });
+    const res = await p.completeJson({
+      purpose: 'parse_entry',
+      system: 's',
+      user: 'u',
+      schemaName: 'x',
+      schema: { type: 'object' },
+    });
+    expect(calls).toEqual(['json_schema', 'json_object']);
+    expect(res.content).toBe('{"a":2}');
+    expect(res.usage.costUsd).toBe(0.00001);
   });
 
   it.each([
@@ -372,7 +434,7 @@ describe('OpenAI provider (fake fetch, без ключа)', () => {
     [401, 'auth'],
     [400, 'bad_request'],
   ])('maps HTTP %i to %s', async (status, kind) => {
-    const p = createOpenAiProvider({ apiKey: 'k', fetch: fakeFetch(status, { error: {} }).fn });
+    const p = createOpenRouterProvider({ apiKey: 'k', fetch: fakeFetch(status, { error: {} }).fn });
     await expect(
       p.completeJson({ purpose: 'parse_entry', system: '', user: '', schemaName: 'x', schema: {} }),
     ).rejects.toMatchObject({ kind });
@@ -380,7 +442,7 @@ describe('OpenAI provider (fake fetch, без ключа)', () => {
 
   it('chat: окрема модель порадника, інструменти й tool_calls', async () => {
     const f = fakeFetch(200, {
-      model: 'gpt-4.1-2025-04-14',
+      model: 'openai/gpt-4.1',
       choices: [
         {
           message: {
@@ -391,9 +453,13 @@ describe('OpenAI provider (fake fetch, без ключа)', () => {
           },
         },
       ],
-      usage: { prompt_tokens: 1000, completion_tokens: 20 },
+      usage: { prompt_tokens: 1000, completion_tokens: 20, cost: 0.00216 },
     });
-    const p = createOpenAiProvider({ apiKey: 'k', fetch: f.fn, advisorModel: 'gpt-4.1' });
+    const p = createOpenRouterProvider({
+      apiKey: 'k',
+      fetch: f.fn,
+      advisorModel: 'openai/gpt-4.1',
+    });
     const res = await p.chat({
       purpose: 'advisor',
       messages: [
@@ -405,7 +471,11 @@ describe('OpenAI provider (fake fetch, без ключа)', () => {
     });
     expect(res.toolCalls).toEqual([{ id: 'c1', name: 'get_spending', arguments: '{}' }]);
     const body = JSON.parse(f.calls[0]?.init.body as string) as Record<string, unknown>;
-    expect(body).toMatchObject({ model: 'gpt-4.1', tool_choice: 'auto' });
+    expect(body).toMatchObject({
+      model: 'openai/gpt-4.1',
+      tool_choice: 'auto',
+      usage: { include: true },
+    });
     expect(body.messages).toEqual([
       { role: 'system', content: 's' },
       {
@@ -418,9 +488,13 @@ describe('OpenAI provider (fake fetch, без ключа)', () => {
     expect(p.estimateCostUsd(res.model, res.usage)).toBeCloseTo(0.00216, 6);
   });
 
-  it('uploads voice as multipart with language uk', async () => {
-    const f = fakeFetch(200, { text: ' кава шістдесят п’ять ' });
-    const p = createOpenAiProvider({ apiKey: 'k', fetch: f.fn });
+  it('transcribes voice via chat completions with input_audio', async () => {
+    const f = fakeFetch(200, {
+      model: 'google/gemini-2.5-flash',
+      choices: [{ message: { content: ' кава шістдесят п’ять ' } }],
+      usage: { prompt_tokens: 80, completion_tokens: 12, cost: 0.00004 },
+    });
+    const p = createOpenRouterProvider({ apiKey: 'sk-or-test', fetch: f.fn });
     const res = await p.transcribe({
       audio: new Uint8Array([1, 2, 3]),
       mimeType: 'audio/ogg',
@@ -428,17 +502,31 @@ describe('OpenAI provider (fake fetch, без ключа)', () => {
       language: 'uk',
       prompt: 'Моно',
     });
-    expect(res).toEqual({ text: 'кава шістдесят п’ять', model: 'gpt-4o-mini-transcribe' });
-    const form = f.calls[0]?.init.body as FormData;
-    expect(f.calls[0]?.url).toBe('https://api.openai.com/v1/audio/transcriptions');
-    expect(form.get('model')).toBe('gpt-4o-mini-transcribe');
-    expect(form.get('language')).toBe('uk');
-    expect(form.get('file')).toBeInstanceOf(Blob);
+    expect(res).toMatchObject({
+      text: 'кава шістдесят п’ять',
+      model: 'google/gemini-2.5-flash',
+      usage: { inputTokens: 80, outputTokens: 12, costUsd: 0.00004 },
+    });
+    expect(f.calls[0]?.url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    const body = JSON.parse(f.calls[0]?.init.body as string) as {
+      model: string;
+      usage: unknown;
+      messages: { content: { type: string; input_audio?: { format: string; data: string } }[] }[];
+    };
+    expect(body.model).toBe('google/gemini-2.5-flash');
+    expect(body.usage).toEqual({ include: true });
+    const audio = body.messages[0]?.content.find((c) => c.type === 'input_audio');
+    expect(audio?.input_audio?.format).toBe('ogg');
+    expect(typeof audio?.input_audio?.data).toBe('string');
+    expect(JSON.stringify(body)).not.toContain('sk-or-test');
   });
 
-  it('prices audio per minute', () => {
-    expect(openAiCostUsd('gpt-4o-mini-transcribe', { audioSeconds: 30 })).toBe(0.0015);
-    expect(openAiCostUsd('unknown-model', { inputTokens: 1000 })).toBe(0);
+  it('extractJsonText and audioFormat helpers', () => {
+    expect(extractJsonText('```json\n{"a":1}\n```')).toBe('{"a":1}');
+    expect(extractJsonText('Sure: {"a":1} done')).toBe('{"a":1}');
+    expect(audioFormat('audio/ogg; codecs=opus', 'voice.ogg')).toBe('ogg');
+    expect(audioFormat('audio/mpeg', 'a.mp3')).toBe('mp3');
+    expect(audioFormat('application/octet-stream', 'voice.wav')).toBe('wav');
   });
 });
 

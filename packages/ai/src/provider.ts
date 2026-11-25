@@ -1,6 +1,6 @@
 /**
  * AI gateway (SPEC §6.3): ядро й бот працюють лише з цим інтерфейсом, провайдер змінний.
- * Реалізації: OpenAI (`openai.ts`) і тестовий двійник (`fake.ts`).
+ * Реалізації: OpenRouter (`openrouter.ts`) і тестовий двійник (`fake.ts`).
  */
 
 export type AiPurpose =
@@ -15,6 +15,8 @@ export type AiPurpose =
 export interface AiUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** Вартість від провайдера (OpenRouter `usage.cost`), якщо є. */
+  readonly costUsd?: number;
 }
 
 export interface JsonCompletionRequest {
@@ -60,9 +62,10 @@ export interface TranscriptionRequest {
 export interface Transcription {
   readonly text: string;
   readonly model: string;
+  readonly usage?: AiUsage;
 }
 
-/** Виклик інструмента, який запросила модель (OpenAI tool_calls). */
+/** Виклик інструмента, який запросила модель (Chat Completions tool_calls). */
 export interface ChatToolCall {
   readonly id: string;
   readonly name: string;
@@ -105,13 +108,13 @@ export interface ChatCompletion {
 }
 
 export interface AiProvider {
-  /** Назва для журналу llm_calls: 'openai', 'fake', … */
+  /** Назва для журналу llm_calls: 'openrouter', 'fake', … */
   readonly name: string;
   completeJson(request: JsonCompletionRequest): Promise<JsonCompletion>;
   transcribe(request: TranscriptionRequest): Promise<Transcription>;
   /**
    * Фаза 9: діалог з інструментами (порадник, коментар дайджесту). Окрема, сильніша модель
-   * (`OPENAI_ADVISOR_MODEL`). Модель не має доступу до БД — лише до описаних інструментів.
+   * (`AI_ADVISOR_MODEL`). Модель не має доступу до БД — лише до описаних інструментів.
    */
   chat(request: ChatRequest): Promise<ChatCompletion>;
   /** Оцінка вартості виклику в USD (для llm_calls і ліміту витрат). */
@@ -129,7 +132,7 @@ export class AiProviderError extends Error {
     readonly kind: AiErrorKind,
     message: string,
     readonly status?: number,
-    /** Фаза 10: скільки чекати перед повтором (заголовок Retry-After від OpenAI), мс. */
+    /** Фаза 10: скільки чекати перед повтором (заголовок Retry-After), мс. */
     readonly retryAfterMs?: number,
   ) {
     super(message);

@@ -2,10 +2,10 @@
 // Без теки — синтетичний набір (перевірка конвеєра, без ключа).
 // З текою — реальні фото: <тека>/expected.json = [{ "file": "atb.jpg", "merchant": "АТБ",
 //   "date": "2026-11-24", "total": "245.52", "items": [{ "name": "Молоко", "category": "Продукти" }] }]
-// (категорії — назви зі стандартного дерева; items можна не вказувати). Потрібен OPENAI_API_KEY.
+// (категорії — назви зі стандартного дерева; items можна не вказувати). Потрібен OPENROUTER_API_KEY.
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { createOpenAiProvider } from '../openai.js';
+import { OPENROUTER_DEFAULT_VISION_MODEL, createOpenRouterProvider } from '../openrouter.js';
 import { parseReceiptWithAi } from '../receipt-parser.js';
 import { evalFixture } from './fixture.js';
 import {
@@ -47,14 +47,14 @@ if (!dir) {
     '\nДля справжньої точності: pnpm --filter @crab/ai eval:receipts <тека з фото і expected.json>',
   );
 } else {
-  const key = process.env.OPENAI_API_KEY;
+  const key = process.env.OPENROUTER_API_KEY;
   if (!key) {
-    console.error('Потрібен OPENAI_API_KEY (у .env або середовищі).');
+    console.error('Потрібен OPENROUTER_API_KEY (у .env або середовищі).');
     process.exit(2);
   }
-  const provider = createOpenAiProvider({
+  const provider = createOpenRouterProvider({
     apiKey: key,
-    ...(process.env.OPENAI_RECEIPT_MODEL ? { receiptModel: process.env.OPENAI_RECEIPT_MODEL } : {}),
+    ...(process.env.AI_VISION_MODEL ? { visionModel: process.env.AI_VISION_MODEL } : {}),
   });
   const expected = JSON.parse(
     await readFile(join(dir, 'expected.json'), 'utf8'),
@@ -79,7 +79,7 @@ if (!dir) {
       ),
     categories,
   );
-  print(`Реальні фото (${process.env.OPENAI_RECEIPT_MODEL ?? 'gpt-4.1-mini'})`, report);
+  print(`Реальні фото (${process.env.AI_VISION_MODEL ?? OPENROUTER_DEFAULT_VISION_MODEL})`, report);
 }
 const failed = report.accuracy < TARGET;
 console.log(

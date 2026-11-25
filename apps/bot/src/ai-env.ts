@@ -1,5 +1,5 @@
 // Env → AI-провайдер. Окремо від config.ts, щоб бандл Edge Function «advisor» не тягнув бота.
-import { type AiProvider, createOpenAiProvider, withRetry } from '@crab/ai';
+import { type AiProvider, createOpenRouterProvider, withRetry } from '@crab/ai';
 
 export type Env = (name: string) => string | undefined;
 
@@ -15,23 +15,26 @@ export interface AiEnvLog {
 }
 
 /**
- * AI-провайдер з env: OPENAI_API_KEY → OpenAI з повторами (фаза 10: експонента + jitter у межах
- * бюджету часу); без ключа — null (лише правила; голосові, чеки й порадник недоступні).
+ * AI-провайдер з env: OPENROUTER_API_KEY → OpenRouter з повторами (фаза 10: експонента + jitter
+ * у межах бюджету часу); без ключа — null (лише правила; голосові, чеки й порадник недоступні).
  */
 export function aiFromEnv(env: Env, log?: AiEnvLog): AiProvider | null {
-  const apiKey = env('OPENAI_API_KEY');
+  const apiKey = env('OPENROUTER_API_KEY');
   if (!apiKey) return null;
-  const parseModel = env('OPENAI_PARSE_MODEL');
-  const transcribeModel = env('OPENAI_TRANSCRIBE_MODEL');
-  const receiptModel = env('OPENAI_RECEIPT_MODEL');
-  // Фаза 9: порадник і коментар дайджесту — окрема, сильніша модель.
-  const advisorModel = env('OPENAI_ADVISOR_MODEL');
-  const provider = createOpenAiProvider({
+  const parseModel = env('AI_PARSE_MODEL');
+  const voiceModel = env('AI_VOICE_MODEL');
+  const visionModel = env('AI_VISION_MODEL');
+  const advisorModel = env('AI_ADVISOR_MODEL');
+  const baseUrl = env('OPENROUTER_BASE_URL');
+  const siteUrl = env('OPENROUTER_HTTP_REFERER') ?? env('CRAB_WEB_ORIGIN');
+  const provider = createOpenRouterProvider({
     apiKey,
     ...(parseModel ? { parseModel } : {}),
-    ...(transcribeModel ? { transcribeModel } : {}),
-    ...(receiptModel ? { receiptModel } : {}),
+    ...(voiceModel ? { voiceModel } : {}),
+    ...(visionModel ? { visionModel } : {}),
     ...(advisorModel ? { advisorModel } : {}),
+    ...(baseUrl ? { baseUrl } : {}),
+    ...(siteUrl ? { siteUrl } : {}),
   });
   return withRetry(provider, {
     onRetry: (i) => {

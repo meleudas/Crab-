@@ -15,7 +15,7 @@ function required(env: Env, ...names: string[]): string {
   throw new MissingEnvError(names[0] ?? '');
 }
 
-/** AI-провайдер з env: OPENAI_API_KEY → OpenAI; без ключа — null (лише правила, без голосових і чеків). */
+/** AI-провайдер з env: OPENROUTER_API_KEY → OpenRouter; без ключа — null (лише правила, без голосових і чеків). */
 
 /**
  * Збирає бота з env (Node і Edge Function однаково). У Supabase Edge Functions
@@ -43,6 +43,6 @@ export function webhookOptionsFromEnv(env: Env, logger?: Logger): WebhookOptions
     secret: required(env, 'TELEGRAM_WEBHOOK_SECRET'),
     ...(notifierSecret ? { notifierSecret } : {}),
     ...(logger ? { logger } : {}),
-    health: { aiConfigured: Boolean(env('OPENAI_API_KEY')), ...(release ? { release } : {}) },
+    health: { aiConfigured: Boolean(env('OPENROUTER_API_KEY')), ...(release ? { release } : {}) },
   };
 }

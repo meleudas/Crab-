@@ -1,7 +1,7 @@
 /**
  * Фіксований набір фраз для eval парсера (SPEC §9 фаза 5: ≥85% на 50 фразах; §10 AI eval).
  * «Сьогодні» = 2026-11-24 (вівторок). Поле не вказане → очікуємо null (модель не повинна вигадувати).
- * Змінюєш промпт або правила — проганяй `pnpm --filter @crab/ai eval` (з OPENAI_API_KEY — і для AI).
+ * Змінюєш промпт або правила — проганяй `pnpm --filter @crab/ai eval` (з OPENROUTER_API_KEY — і для AI).
  */
 export interface EvalPhrase {
   readonly text: string;
