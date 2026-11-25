@@ -11,6 +11,10 @@ export const uk = {
   'auth.send': 'Надіслати посилання для входу',
   'auth.sent':
     'Ми надіслали посилання для входу на {email}. Відкрийте лист і перейдіть за посиланням.',
+  'auth.password': 'Пароль',
+  'auth.modeLink': 'За посиланням',
+  'auth.modePassword': 'З паролем',
+  'auth.signIn': 'Увійти',
   'auth.signOut': 'Вийти',
   'onboarding.title': 'Ласкаво просимо',
   'onboarding.create': 'Створити {@space}',

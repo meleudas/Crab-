@@ -5,6 +5,7 @@ export interface AuthState {
   /** undefined — ще завантажуємо сесію. */
   user: { id: string; email: string | null } | null | undefined;
   sendMagicLink: (email: string, redirectTo?: string) => Promise<void>;
+  signInWithPassword: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -46,6 +47,10 @@ export function SupabaseAuthProvider({
             shouldCreateUser: true,
           },
         });
+        if (error) throw error;
+      },
+      async signInWithPassword(email, password) {
+        const { error } = await client.auth.signInWithPassword({ email, password });
         if (error) throw error;
       },
       async signOut() {

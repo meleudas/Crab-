@@ -21,7 +21,8 @@
     "db:types": "supabase gen types typescript --local --schema public > packages/core/src/db/database.types.ts && prettier --write packages/core/src/db/database.types.ts",
     "test:db": "supabase test db",
     "dev:web": "pnpm --filter @crab/web dev",
-    "build:web": "pnpm --filter @crab/web build"
+    "build:web": "pnpm --filter @crab/web build",
+    "seed:demo": "node --experimental-strip-types scripts/seed-demo.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
