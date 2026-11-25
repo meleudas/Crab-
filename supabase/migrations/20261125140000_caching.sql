@@ -61,7 +61,7 @@ create or replace function public.lookup_ai_parse_cache(
 returns jsonb
 language plpgsql
 stable
-security invoker
+security definer
 set search_path = ''
 as $$
 declare
@@ -73,6 +73,7 @@ begin
   if not private.is_household_member(p_household_id) then
     raise exception 'Not a household member' using errcode = 'P0002';
   end if;
+  -- definer: таблиця без грантів authenticated; фільтр завжди по auth.uid().
   select c.result into v
     from public.ai_parse_cache c
    where c.user_id = (select auth.uid())
@@ -99,7 +100,7 @@ create or replace function public.store_ai_parse_cache(
 )
 returns void
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
 begin
@@ -116,9 +117,9 @@ begin
     raise exception 'Not a household member' using errcode = 'P0002';
   end if;
   insert into public.ai_parse_cache as c (
-    household_id, purpose, content_hash, rules_version, prompt_version, model, result, expires_at
+    household_id, user_id, purpose, content_hash, rules_version, prompt_version, model, result, expires_at
   ) values (
-    p_household_id, p_purpose, p_content_hash, p_rules_version, p_prompt_version, p_model,
+    p_household_id, (select auth.uid()), p_purpose, p_content_hash, p_rules_version, p_prompt_version, p_model,
     p_result, now() + make_interval(secs => p_ttl_sec)
   )
   on conflict (user_id, household_id, purpose, content_hash, rules_version, prompt_version, model)
