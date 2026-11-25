@@ -247,7 +247,9 @@ describe('budgets', () => {
       ['Таксі', 'warning', 30000n, 20000n],
     ]);
     const oct = await svc.budgets.overview({ householdId: hid, monthKey: '2026-10' });
-    expect(oct.categories.find((l) => l.category?.name === 'Таксі')?.usedPct).toBe(20);
+    // ліміти задано з листопада — у жовтні бюджетів ще не було (фаза 4: ліміти по місяцях)
+    expect(oct.categories).toEqual([]);
+    expect(oct.total).toBeNull();
   });
 
   it('set оновлює існуючий бюджет; валідація; remove архівує', async () => {
@@ -260,7 +262,9 @@ describe('budgets', () => {
       warnPct: 90,
     });
     expect(b.id).toBe(a.id);
-    expect(b.limit).toEqual(money(150000n, 'UAH'));
+    expect((await svc.budgets.history(hid, b.id)).map((l) => l.limit)).toEqual([
+      money(150000n, 'UAH'),
+    ]);
     expect(b.warnPct).toBe(90);
     expect(
       await reason(() => svc.budgets.set({ householdId: hid, categoryId: salary.id, amount: '1' })),
@@ -282,6 +286,120 @@ describe('budgets', () => {
     await svc.budgets.remove(hid, a.id);
     expect(await svc.budgets.list(hid)).toEqual([]);
     await expect(svc.budgets.remove(hid, a.id)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe('budgets: ліміти по місяцях (фаза 4)', () => {
+  it('місяць без власного ліміту успадковує попередній; новий ліміт не змінює минулі', async () => {
+    const { svc, hid, card, taxi } = await setup();
+    await svc.budgets.set({
+      householdId: hid,
+      categoryId: taxi.id,
+      amount: '500',
+      monthKey: '2026-10',
+    });
+    await svc.budgets.set({
+      householdId: hid,
+      categoryId: taxi.id,
+      amount: '800',
+      monthKey: '2026-12',
+    });
+    await svc.transactions.create({
+      householdId: hid,
+      accountId: card.id,
+      type: 'expense',
+      amount: '450',
+      categoryId: taxi.id,
+    });
+    const line = async (monthKey: string) =>
+      (await svc.budgets.overview({ householdId: hid, monthKey })).categories[0];
+    const oct = await line('2026-10');
+    expect([oct?.limit.amount, oct?.inherited, oct?.limitMonth]).toEqual([
+      50000n,
+      false,
+      '2026-10-01',
+    ]);
+    const nov = await line('2026-11');
+    expect([nov?.limit.amount, nov?.inherited, nov?.limitMonth, nov?.status]).toEqual([
+      50000n,
+      true,
+      '2026-10-01',
+      'warning',
+    ]);
+    const jan = await line('2027-01');
+    expect([jan?.limit.amount, jan?.inherited]).toEqual([80000n, true]);
+    expect(
+      (await svc.budgets.overview({ householdId: hid, monthKey: '2026-09' })).categories,
+    ).toEqual([]);
+    const budgetId = oct?.budget.id ?? '';
+    expect(
+      (await svc.budgets.history(hid, budgetId)).map((l) => [l.month, l.limit.amount]),
+    ).toEqual([
+      ['2026-12-01', 80000n],
+      ['2026-10-01', 50000n],
+    ]);
+    // той самий місяць ще раз — оновлює, а не дублює
+    await svc.budgets.set({
+      householdId: hid,
+      categoryId: taxi.id,
+      amount: '600',
+      monthKey: '2026-10',
+    });
+    expect((await svc.budgets.history(hid, budgetId)).length).toBe(2);
+    expect(
+      await reason(() =>
+        svc.budgets.set({ householdId: hid, categoryId: null, amount: '1', monthKey: '2026-13' }),
+      ),
+    ).toBe('monthKey:invalid');
+  });
+});
+
+describe('households: рахунок бота і /undo для переказів', () => {
+  it('рахунок за замовчуванням: задати, скинути, лише активний рахунок', async () => {
+    const { svc, hid, savings } = await setup();
+    expect((await svc.households.settings(hid)).defaultAccountId).toBeNull();
+    await svc.households.setDefaultAccount(hid, savings.id);
+    expect((await svc.households.settings(hid)).defaultAccountId).toBe(savings.id);
+    expect(await reason(() => svc.households.setDefaultAccount(hid, 'nope'))).toBe(
+      'accountId:not_found',
+    );
+    await svc.households.setDefaultAccount(hid, null);
+    expect((await svc.households.settings(hid)).defaultAccountId).toBeNull();
+  });
+
+  it('undoLastEntry: останній запис (переказ), повторний — повертає його (як у БД)', async () => {
+    const { svc, hid, card, savings } = await setup();
+    await expect(svc.transactions.undoLastEntry(hid)).rejects.toBeInstanceOf(NotFoundError);
+    await svc.transactions.create({
+      householdId: hid,
+      accountId: card.id,
+      type: 'expense',
+      amount: '65',
+    });
+    const tr = await svc.transfers.create({
+      householdId: hid,
+      fromAccountId: card.id,
+      toAccountId: savings.id,
+      amount: '100',
+    });
+    const first = await svc.transactions.undoLastEntry(hid);
+    expect(first.kind === 'transfer' && first.transfer.id).toBe(tr.id);
+    expect(first.kind === 'transfer' && first.transfer.deletedAt).not.toBeNull();
+    const second = await svc.transactions.undoLastEntry(hid);
+    expect(second.kind === 'transfer' && second.transfer.deletedAt).toBeNull();
+  });
+
+  it("telegram: посилання для прив'язки і відв'язка", async () => {
+    const { svc, hid, repo } = await setup();
+    expect(await reason(() => svc.telegram.createLink(hid, 'x'))).toBe('botUsername:invalid');
+    const link = await svc.telegram.createLink(hid, '@crab_family_bot');
+    expect(link.url).toBe(`https://t.me/crab_family_bot?start=${link.token}`);
+    expect(await svc.telegram.current()).toBeNull();
+    repo.linkTelegram(link.token, 'maksym');
+    const current = await svc.telegram.current();
+    expect(current?.username).toBe('maksym');
+    await svc.telegram.unlink(current?.id ?? '');
+    expect(await svc.telegram.current()).toBeNull();
   });
 });
 

@@ -8,7 +8,7 @@ import { errorMessage, useI18n } from '../i18n';
 import { fmtDate, fmtMoney, fmtRate } from '../lib/format';
 import { useHousehold } from '../lib/household';
 import { invalidateMoney, keys, useAccounts } from '../lib/queries';
-import { displayRate } from '../lib/rate';
+import { displayRate } from '@crab/core';
 import { useServices } from '../lib/services';
 
 export function TransfersPage() {

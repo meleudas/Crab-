@@ -3,8 +3,8 @@ import { type InstantInput, now } from '../time/instant.js';
 import type { LocalDate } from '../time/local-date.js';
 import type { HouseholdMonth } from '../time/period.js';
 import { NotFoundError, ValidationError } from './errors.js';
-import type { Budget, BudgetState, Category } from './model.js';
-import type { BudgetPatchRecord, FinanceRepository } from './ports.js';
+import type { Budget, BudgetLimit, BudgetState, Category } from './model.js';
+import type { FinanceRepository } from './ports.js';
 import { type PeriodQuery, loadHousehold, parsePositiveAmount, resolvePeriod } from './shared.js';
 
 export interface BudgetLine {
@@ -12,6 +12,10 @@ export interface BudgetLine {
   /** null — загальний бюджет. */
   readonly category: Category | null;
   readonly limit: Money;
+  /** З якого місяця діє ліміт (перший день місяця-мітки). */
+  readonly limitMonth: LocalDate;
+  /** Ліміт успадковано з попереднього місяця (для цього місяця власного немає). */
+  readonly inherited: boolean;
   readonly spent: Money;
   /** Може бути відʼємним (перевитрата). */
   readonly remaining: Money;
@@ -56,6 +60,7 @@ export function createBudgetService(repo: FinanceRepository, clock: () => Instan
         repo.listCategories(household.id),
       ]);
       const base = household.settings.baseCurrency;
+      const monthStart = period.month ? monthStartOf(period.month.key) : null;
       const budgetById = new Map(budgets.map((b) => [b.id, b]));
       const catById = new Map(categories.map((c) => [c.id, c]));
       const lines = rows.flatMap((r): BudgetLine[] => {
@@ -66,6 +71,8 @@ export function createBudgetService(repo: FinanceRepository, clock: () => Instan
             budget,
             category: r.categoryId ? (catById.get(r.categoryId) ?? null) : null,
             limit: money(r.limitMinor, base),
+            limitMonth: r.limitMonth,
+            inherited: monthStart !== null && r.limitMonth < monthStart,
             spent: money(r.spentMinor, base),
             remaining: money(r.remainingMinor, base),
             usedPct: r.usedPct,
@@ -87,12 +94,16 @@ export function createBudgetService(repo: FinanceRepository, clock: () => Instan
       };
     },
 
-    /** Задати ліміт (створює або оновлює активний бюджет категорії / загальний). */
+    /**
+     * Задати ліміт на бюджетний місяць (за замовчуванням — поточний). Створює бюджет категорії
+     * (або загальний), якщо його ще немає. Наступні місяці без власного ліміту успадковують цей.
+     */
     async set(input: {
       householdId: string;
       categoryId: string | null;
       amount: Money | string;
       warnPct?: number;
+      monthKey?: string;
     }): Promise<Budget> {
       const household = await loadHousehold(repo, input.householdId);
       const amount = parsePositiveAmount(input.amount, household.settings.baseCurrency);
@@ -103,28 +114,51 @@ export function createBudgetService(repo: FinanceRepository, clock: () => Instan
         if (!cat || cat.archived) throw new ValidationError('categoryId', 'not_found');
         if (cat.kind !== 'expense') throw new ValidationError('categoryId', 'kind_mismatch');
       }
-      const existing = (await repo.listBudgets(household.id)).find(
-        (b) => b.categoryId === input.categoryId,
+      const period = resolvePeriod(
+        household,
+        input.monthKey ? { monthKey: input.monthKey } : {},
+        clock(),
       );
-      if (existing) {
-        const patch: BudgetPatchRecord = { amountMinor: amount.amount };
-        if (input.warnPct !== undefined) patch.warnPct = checkWarnPct(input.warnPct);
-        return repo.updateBudget(existing.id, patch);
-      }
-      return repo.createBudget({
+      if (!period.month) throw new ValidationError('monthKey', 'invalid');
+      const saved = await repo.setBudgetLimit({
         householdId: household.id,
         categoryId: input.categoryId,
+        month: monthStartOf(period.month.key),
         amountMinor: amount.amount,
-        warnPct: checkWarnPct(input.warnPct ?? DEFAULT_WARN_PCT),
+        warnPct: input.warnPct === undefined ? null : checkWarnPct(input.warnPct),
       });
+      return {
+        id: saved.budgetId,
+        householdId: household.id,
+        categoryId: input.categoryId,
+        warnPct: saved.warnPct,
+      };
+    },
+
+    /** Історія лімітів бюджету: від найновішого місяця. */
+    async history(householdId: string, budgetId: string): Promise<BudgetLimit[]> {
+      const household = await loadHousehold(repo, householdId);
+      return (await repo.listBudgetLimits(household.id))
+        .filter((l) => l.budgetId === budgetId)
+        .sort((a, b) => (a.month < b.month ? 1 : -1))
+        .map((l) => ({
+          budgetId: l.budgetId,
+          month: l.month,
+          limit: money(l.amountMinor, household.settings.baseCurrency),
+        }));
     },
 
     async remove(householdId: string, budgetId: string): Promise<void> {
       const budget = (await repo.listBudgets(householdId)).find((b) => b.id === budgetId);
       if (!budget) throw new NotFoundError('Budget not found');
-      await repo.updateBudget(budget.id, { archived: true });
+      await repo.archiveBudget(budget.id);
     },
   };
+}
+
+/** Перший день місяця-мітки: '2026-11' → '2026-11-01'. */
+export function monthStartOf(monthKey: string): LocalDate {
+  return `${monthKey}-01` as LocalDate;
 }
 
 export type BudgetService = ReturnType<typeof createBudgetService>;

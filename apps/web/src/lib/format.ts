@@ -44,3 +44,14 @@ export function fmtRate(rate: string, locale: Locale): string {
     maximumFractionDigits: 4,
   }).format(Number(rate));
 }
+
+/** Назва бюджетного місяця за ключем `YYYY-MM` або першим днем `YYYY-MM-01` («Листопад 2026 р.»). */
+export function fmtMonthKey(key: string, locale: Locale): string {
+  const [y = '1970', m = '1'] = key.split('-');
+  const text = new Intl.DateTimeFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(Number(y), Number(m) - 1, 15)));
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
