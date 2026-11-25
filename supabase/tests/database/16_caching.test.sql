@@ -49,7 +49,8 @@ select lives_ok(format($$select public.store_ai_parse_cache(
 -- прострочений рядок: підміняємо expires_at (тестова роль) і перевіряємо lookup
 select tests.logout();
 update public.ai_parse_cache
-   set expires_at = now() - interval '1 minute'
+   set created_at = now() - interval '2 minutes',
+       expires_at = now() - interval '1 minute'
  where content_hash = repeat('e', 64);
 select tests.login_as(tests.id('a_member'));
 select is((select public.lookup_ai_parse_cache(
