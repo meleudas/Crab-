@@ -19,7 +19,7 @@ export interface AdvisorTurn {
 }
 
 export interface AdvisorSessionDeps {
-  /** null — AI не налаштовано (немає OPENAI_API_KEY). */
+  /** null — AI не налаштовано (немає OPENROUTER_API_KEY). */
   readonly provider: AiProvider | null;
   readonly services: FinanceServices;
   readonly household: Household;

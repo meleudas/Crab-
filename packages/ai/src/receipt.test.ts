@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { evalFixture } from './eval/fixture.js';
 import { SYNTHETIC_RECEIPTS, evaluateSyntheticReceipts, scoreReceipt } from './eval/receipts.js';
 import { createFakeAiProvider } from './fake.js';
-import { createOpenAiProvider } from './openai.js';
+import { createOpenRouterProvider } from './openrouter.js';
 import { AiProviderError, type JsonCompletionRequest } from './provider.js';
 import {
   checkReceiptShape,
@@ -231,7 +231,7 @@ describe('eval чеків', () => {
   });
 });
 
-describe('OpenAI vision-запит', () => {
+describe('OpenRouter vision-запит', () => {
   it('фото як data URL з detail high, модель чеків, без ключа в тексті', async () => {
     const calls: { url: string; body: string }[] = [];
     const fetchFn: typeof fetch = (url, init) => {
@@ -250,7 +250,7 @@ describe('OpenAI vision-запит', () => {
         ),
       );
     };
-    const p = createOpenAiProvider({ apiKey: 'sk-test', fetch: fetchFn });
+    const p = createOpenRouterProvider({ apiKey: 'sk-test', fetch: fetchFn });
     const req: JsonCompletionRequest = {
       purpose: 'parse_receipt',
       system: 's',
@@ -264,7 +264,7 @@ describe('OpenAI vision-запит', () => {
       model: string;
       messages: { role: string; content: unknown }[];
     };
-    expect(body.model).toBe('gpt-4.1-mini');
+    expect(body.model).toBe('openai/gpt-4.1-mini');
     expect(body.messages[1]?.content).toEqual([
       { type: 'text', text: 'u' },
       { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/', detail: 'high' } },

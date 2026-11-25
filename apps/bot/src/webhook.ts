@@ -22,7 +22,7 @@ export interface WebhookOptions {
   readonly notifierSecret?: string;
   /** Фаза 10: структурований логер (JSON + Sentry); без нього — console. */
   readonly logger?: Logger;
-  /** Для `/healthz?deep=1`: чи задано ключ OpenAI, версія релізу. */
+  /** Для `/healthz?deep=1`: чи задано ключ OpenRouter, версія релізу. */
   readonly health?: { aiConfigured?: boolean; release?: string };
 }
 

@@ -164,7 +164,7 @@ describe('голосові (фаза 5)', () => {
   it('без AI — пояснення; задовге — відмова; помилка розпізнавання — чесне повідомлення', async () => {
     const off = await createHarness();
     await off.link();
-    expect((await off.voice('v1'))?.text).toContain('OPENAI_API_KEY');
+    expect((await off.voice('v1'))?.text).toContain('OPENROUTER_API_KEY');
 
     const ai = createFakeAiProvider({
       transcripts: [new AiProviderError('unavailable', 'down'), '   '],

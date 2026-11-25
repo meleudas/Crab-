@@ -4,7 +4,7 @@ import type { ChatCompletion, ChatMessage, ChatRequest, ChatToolCall } from '../
  * Скриптова «модель» для тестів, eval без ключа і веб-демо: за ключовими словами обирає
  * інструменти й складає відповідь, копіюючи відформатовані значення з результатів. Поводиться як
  * дисциплінована модель — тож перевіряє весь ланцюжок (інструменти, RLS, підтвердження, scope),
- * а не якість LLM. Реальну модель міряє `pnpm --filter @crab/ai eval:advisor` з OPENAI_API_KEY.
+ * а не якість LLM. Реальну модель міряє `pnpm --filter @crab/ai eval:advisor` з OPENROUTER_API_KEY.
  */
 
 type Json = Record<string, unknown>;

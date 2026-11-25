@@ -108,14 +108,14 @@ describe('фаза 10: hardening бота', () => {
     if (file) writeFileSync(file, `${texts.join('\n\n────────\n\n')}\n`);
   });
 
-  it('OpenAI тимчасово впав → повтор з backoff, користувач отримує AI-картку', async () => {
+  it('OpenRouter тимчасово впав → повтор з backoff, користувач отримує AI-картку', async () => {
     const base = createFakeAiProvider({ chatFallback: scriptedAdvisorReply });
     let failures = 2;
     const flaky: AiProvider = {
       ...base,
       chat: (r) =>
         failures-- > 0
-          ? Promise.reject(new AiProviderError('unavailable', 'OpenAI 503', 503))
+          ? Promise.reject(new AiProviderError('unavailable', 'OpenRouter 503', 503))
           : base.chat(r),
     };
     const sleeps: number[] = [];

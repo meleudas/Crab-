@@ -1,5 +1,5 @@
-// Eval парсера: `pnpm --filter @crab/ai eval` — правила (без ключа) і AI (якщо є OPENAI_API_KEY).
-import { createOpenAiProvider } from '../openai.js';
+// Eval парсера: `pnpm --filter @crab/ai eval` — правила (без ключа) і AI (якщо є OPENROUTER_API_KEY).
+import { createOpenRouterProvider, OPENROUTER_DEFAULT_PARSE_MODEL } from '../openrouter.js';
 import { parseEntryWithAi } from '../entry-parser.js';
 import type { AiProvider } from '../provider.js';
 import { EVAL_HOLDOUT, EVAL_PHRASES, type EvalPhrase } from './phrases.js';
@@ -31,20 +31,20 @@ const rules = await run(null, EVAL_PHRASES);
 print('Правила (fallback, без AI) — основний набір', rules);
 print('Правила — відкладений набір (довідково)', await run(null, EVAL_HOLDOUT));
 let failed = rules.accuracy < TARGET;
-const key = process.env.OPENAI_API_KEY;
+const key = process.env.OPENROUTER_API_KEY;
 if (key) {
-  const provider = createOpenAiProvider({
+  const provider = createOpenRouterProvider({
     apiKey: key,
-    ...(process.env.OPENAI_PARSE_MODEL ? { parseModel: process.env.OPENAI_PARSE_MODEL } : {}),
+    ...(process.env.AI_PARSE_MODEL ? { parseModel: process.env.AI_PARSE_MODEL } : {}),
   });
-  const model = process.env.OPENAI_PARSE_MODEL ?? 'gpt-4o-mini';
+  const model = process.env.AI_PARSE_MODEL ?? OPENROUTER_DEFAULT_PARSE_MODEL;
   const ai = await run(provider, EVAL_PHRASES);
   print(`AI (${model}) — основний набір`, ai);
   const holdout = await run(provider, EVAL_HOLDOUT);
   print(`AI (${model}) — відкладений набір`, holdout);
   failed ||= ai.accuracy < TARGET || holdout.accuracy < TARGET;
 } else {
-  console.log('\nOPENAI_API_KEY не задано — AI-частину eval пропущено.');
+  console.log('\nOPENROUTER_API_KEY не задано — AI-частину eval пропущено.');
 }
 console.log(
   failed

@@ -1,5 +1,5 @@
 // Фаза 9: HTTP API веб-порадника (Supabase Edge Function «advisor»). Запит іде з JWT користувача,
-// тож усі інструменти порадника читають дані під його RLS (спільні + власні), а ключ OpenAI
+// тож усі інструменти порадника читають дані під його RLS (спільні + власні), а ключ OpenRouter
 // лишається на сервері. Збирається в supabase/functions/advisor/bundle.js (`build:edge`).
 import { type AiProvider, askAdvisor } from '@crab/ai';
 import { createFinanceServices } from '@crab/core';
@@ -43,7 +43,7 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
       headers: { ...cors, 'content-type': 'application/json; charset=utf-8' },
     });
 
-  /** Фаза 10: `?deep=1` — Supabase Auth відповідає, ключ OpenAI задано. */
+  /** Фаза 10: `?deep=1` — Supabase Auth відповідає, ключ OpenRouter задано. */
   async function deepHealth(): Promise<Response> {
     const checks: Record<string, HealthCheck> = {};
     try {
@@ -59,8 +59,8 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
       checks.supabase = { status: 'fail', detail: 'Supabase недоступний' };
     }
     checks.ai = deps.provider
-      ? { status: 'ok', detail: 'ключ OpenAI задано' }
-      : { status: 'warn', detail: 'OPENAI_API_KEY не задано — порадник вимкнено' };
+      ? { status: 'ok', detail: 'ключ OpenRouter задано' }
+      : { status: 'warn', detail: 'OPENROUTER_API_KEY не задано — порадник вимкнено' };
     const statuses = Object.values(checks).map((c) => c.status);
     return healthResponse(
       {
@@ -162,7 +162,7 @@ export function createAdvisorApi(deps: AdvisorApiDeps): (req: Request) => Promis
   }
 }
 
-/** Edge Function: env від платформи (SUPABASE_URL, SUPABASE_ANON_KEY) + секрети OPENAI_*. */
+/** Edge Function: env від платформи (SUPABASE_URL, SUPABASE_ANON_KEY) + секрети OPENROUTER_* / AI_*. */
 export function createAdvisorEdgeHandler(env: Env): (req: Request) => Promise<Response> {
   let handler: ((req: Request) => Promise<Response>) | null = null;
   return async (req) => {

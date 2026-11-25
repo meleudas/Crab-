@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFakeAiProvider } from './fake.js';
-import { createOpenAiProvider, retryAfterMs } from './openai.js';
+import { createOpenRouterProvider, retryAfterMs } from './openrouter.js';
 import { AiProviderError, type AiProvider, type ChatRequest } from './provider.js';
 import { type RetryInfo, backoffDelay, withRetry } from './retry.js';
 
@@ -47,8 +47,8 @@ describe('фаза 10: повтори викликів AI', () => {
   it('503 → 429 → успіх; таймаут спроби не більший за залишок бюджету', async () => {
     const c = clockAndSleep();
     const { provider, seen } = flaky([
-      new AiProviderError('unavailable', 'OpenAI 503', 503),
-      new AiProviderError('rate_limited', 'OpenAI 429', 429, 2_000),
+      new AiProviderError('unavailable', 'OpenRouter 503', 503),
+      new AiProviderError('rate_limited', 'OpenRouter 429', 429, 2_000),
     ]);
     const retries: RetryInfo[] = [];
     const p = withRetry(provider, {
@@ -68,10 +68,10 @@ describe('фаза 10: повтори викликів AI', () => {
 
   it('auth / bad_request не повторюються; після maxAttempts — помилка далі (fallback у потоці)', async () => {
     const c = clockAndSleep();
-    const auth = flaky([new AiProviderError('auth', 'OpenAI 401', 401)]);
+    const auth = flaky([new AiProviderError('auth', 'OpenRouter 401', 401)]);
     await expect(withRetry(auth.provider, c).chat(req)).rejects.toMatchObject({ kind: 'auth' });
     expect(auth.seen).toHaveLength(1);
-    const down = flaky([0, 1, 2].map(() => new AiProviderError('timeout', 'OpenAI timeout')));
+    const down = flaky([0, 1, 2].map(() => new AiProviderError('timeout', 'OpenRouter timeout')));
     await expect(withRetry(down.provider, c).chat(req)).rejects.toMatchObject({
       kind: 'timeout',
     });
@@ -87,7 +87,7 @@ describe('фаза 10: повтори викликів AI', () => {
       chat: (r) => {
         calls += 1;
         c.advance(r.timeoutMs ?? 0); // спроба «висить» до таймауту
-        return Promise.reject(new AiProviderError('timeout', 'OpenAI timeout'));
+        return Promise.reject(new AiProviderError('timeout', 'OpenRouter timeout'));
       },
     };
     await expect(withRetry(slow, { ...c, random: () => 0 }).chat(req)).rejects.toMatchObject({
@@ -104,7 +104,7 @@ describe('фаза 10: повтори викликів AI', () => {
     expect(calls).toBe(1);
   });
 
-  it('OpenAI: Retry-After із заголовків і таймаут запиту', async () => {
+  it('OpenRouter: Retry-After із заголовків і таймаут запиту', async () => {
     expect(retryAfterMs(new Headers({ 'retry-after': '3' }))).toBe(3000);
     expect(retryAfterMs(new Headers({ 'retry-after-ms': '450' }))).toBe(450);
     expect(retryAfterMs(new Headers())).toBeUndefined();
@@ -121,7 +121,7 @@ describe('фаза 10: повтори викликів AI', () => {
       );
     };
     const c = clockAndSleep();
-    const p = withRetry(createOpenAiProvider({ apiKey: 'k', fetch: fetchFn }), c);
+    const p = withRetry(createOpenRouterProvider({ apiKey: 'k', fetch: fetchFn }), c);
     expect((await p.chat(req)).content).toBe('добре');
     expect(n).toBe(2);
     expect(c.sleeps[0]).toBeGreaterThanOrEqual(10);

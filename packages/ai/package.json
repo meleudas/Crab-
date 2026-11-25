@@ -2,7 +2,7 @@
   "name": "@crab/ai",
   "version": "0.0.0",
   "private": true,
-  "description": "AI gateway Crab: провайдер-незалежний інтерфейс (OpenAI за замовчуванням), AI-парсер записів, розпізнавання голосу, порадник з інструментами, eval.",
+  "description": "AI gateway Crab: провайдер-незалежний інтерфейс (OpenRouter за замовчуванням), AI-парсер записів, розпізнавання голосу, порадник з інструментами, eval.",
   "type": "module",
   "sideEffects": false,
   "exports": {
