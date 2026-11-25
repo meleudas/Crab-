@@ -102,3 +102,18 @@ export function occurrenceOf(
   const occurredAt = toInstant(instant);
   return Object.freeze({ occurredAt, localDate: localDateOf(occurredAt, timeZone) });
 }
+
+/**
+ * Момент для локальної дати й часу household (DST-коректно; неіснуючий час зсувається вперед).
+ * Використовується, коли користувач вказав лише дату: транзакція «вчора» → вчора о 12:00.
+ */
+export function instantAtLocalTime(
+  date: LocalDate,
+  time = '12:00',
+  timeZone: string = DEFAULT_TIME_ZONE,
+): Instant {
+  const tz = assertTimeZone(timeZone);
+  return toPlainDate(date)
+    .toZonedDateTime({ timeZone: tz, plainTime: Temporal.PlainTime.from(time) })
+    .toInstant();
+}

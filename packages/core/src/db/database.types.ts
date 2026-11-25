@@ -661,6 +661,36 @@ export type Database = {
           },
         ];
       };
+      user_preferences: {
+        Row: {
+          current_household_id: string | null;
+          locale: string | null;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          current_household_id?: string | null;
+          locale?: string | null;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          current_household_id?: string | null;
+          locale?: string | null;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'user_preferences_current_household_id_fkey';
+            columns: ['current_household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -708,7 +738,226 @@ export type Database = {
           token: string;
         }[];
       };
+      create_transaction: {
+        Args: {
+          p_account_id: string;
+          p_amount_minor: number;
+          p_base_amount_minor?: number;
+          p_category_id?: string;
+          p_fx_rate?: number;
+          p_fx_rate_source?: Database['public']['Enums']['fx_rate_source'];
+          p_household_id: string;
+          p_idempotency_key?: string;
+          p_is_shared?: boolean;
+          p_local_date?: string;
+          p_merchant?: string;
+          p_note?: string;
+          p_occurred_at?: string;
+          p_raw_input?: string;
+          p_source?: Database['public']['Enums']['transaction_source'];
+          p_type: Database['public']['Enums']['transaction_type'];
+        };
+        Returns: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          deleted_at: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          is_shared: boolean;
+          local_date: string;
+          merchant: string | null;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transactions';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      delete_household: { Args: { p_household_id: string }; Returns: undefined };
+      delete_transaction: {
+        Args: { p_transaction_id: string };
+        Returns: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          deleted_at: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          is_shared: boolean;
+          local_date: string;
+          merchant: string | null;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transactions';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      my_households: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          base_currency: string;
+          deleted_at: string;
+          household_id: string;
+          is_current: boolean;
+          locale: string;
+          month_start_day: number;
+          name: string;
+          role: Database['public']['Enums']['household_role'];
+          time_zone: string;
+        }[];
+      };
+      period_summary: {
+        Args: {
+          p_account_id?: string;
+          p_from: string;
+          p_household_id: string;
+          p_is_shared?: boolean;
+          p_to: string;
+        };
+        Returns: {
+          category_id: string;
+          total_minor: number;
+          tx_count: number;
+          type: Database['public']['Enums']['transaction_type'];
+        }[];
+      };
+      restore_household: { Args: { p_household_id: string }; Returns: undefined };
       revoke_household_invite: { Args: { p_invite_id: string }; Returns: undefined };
+      set_current_household: { Args: { p_household_id: string }; Returns: undefined };
+      undo_last_action: {
+        Args: { p_household_id: string };
+        Returns: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          deleted_at: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          is_shared: boolean;
+          local_date: string;
+          merchant: string | null;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transactions';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      undo_transaction: {
+        Args: { p_transaction_id: string };
+        Returns: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          deleted_at: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          is_shared: boolean;
+          local_date: string;
+          merchant: string | null;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transactions';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      update_transaction: {
+        Args: { p_patch: Json; p_transaction_id: string };
+        Returns: {
+          account_id: string;
+          amount_minor: number;
+          base_amount_minor: number;
+          category_id: string | null;
+          created_at: string;
+          currency: string;
+          deleted_at: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_rate_source: Database['public']['Enums']['fx_rate_source'] | null;
+          household_id: string;
+          id: string;
+          idempotency_key: string | null;
+          is_shared: boolean;
+          local_date: string;
+          merchant: string | null;
+          note: string | null;
+          occurred_at: string;
+          raw_input: string | null;
+          source: Database['public']['Enums']['transaction_source'];
+          type: Database['public']['Enums']['transaction_type'];
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'transactions';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
     };
     Enums: {
       account_type: 'cash' | 'card' | 'bank' | 'savings' | 'debt';

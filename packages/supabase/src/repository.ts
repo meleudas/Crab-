@@ -1,0 +1,440 @@
+import {
+  type Account,
+  type Category,
+  ConflictError,
+  type CurrencyCode,
+  type Database,
+  DomainError,
+  type FinanceRepository,
+  ForbiddenError,
+  FxRateMissingError,
+  type Household,
+  type LocalDate,
+  NotFoundError,
+  type Tables,
+  type Transaction,
+  UndoConflictError,
+  UndoExpiredError,
+  ValidationError,
+  assertCurrencyCode,
+  householdSettings,
+  money,
+} from '@crab/core';
+import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
+
+export type CrabSupabaseClient = SupabaseClient<Database>;
+
+type TxRow = Tables<'transactions'>;
+
+/** PG/PostgREST помилка → доменна. Невідомі коди лишаються DomainError('DB', …). */
+export function mapPostgrestError(error: PostgrestError): DomainError {
+  const { code, hint, message } = error;
+  if (hint === 'fx_rate_missing') return new FxRateMissingError(message);
+  if (hint === 'undo_expired') return new UndoExpiredError(message);
+  if (hint === 'undo_conflict' || code === '40001') return new UndoConflictError(message);
+  switch (code) {
+    case 'P0002':
+    case 'PGRST116':
+      return new NotFoundError(message);
+    case '42501':
+      return new ForbiddenError(message);
+    case '23505':
+      return new ConflictError(message);
+    case '23514':
+    case '23502':
+    case '22023':
+    case '22P02':
+    case '22003':
+      return new ValidationError('db', code, message);
+    default:
+      return new DomainError('DB', `${code}: ${message}`);
+  }
+}
+
+function unwrap<T>(result: { data: T; error: PostgrestError | null }): NonNullable<T> {
+  if (result.error) throw mapPostgrestError(result.error);
+  if (result.data === null || result.data === undefined) throw new NotFoundError();
+  return result.data;
+}
+
+function check(result: { error: PostgrestError | null }): void {
+  if (result.error) throw mapPostgrestError(result.error);
+}
+
+/** bigint → JSON-число для PostgREST (гроші безпечні до 2^53). */
+function toDbMinor(value: bigint): number {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n)) throw new ValidationError('amount', 'too_large');
+  return n;
+}
+
+function fromDbMinor(value: number | string): bigint {
+  return BigInt(value);
+}
+
+const TX_COLUMNS =
+  'id, household_id, account_id, type, amount_minor, currency, base_amount_minor, fx_rate, occurred_at, local_date, category_id, merchant, note, is_shared, user_id, source, deleted_at';
+
+function toTransaction(
+  row:
+    | TxRow
+    | Omit<
+        TxRow,
+        | 'created_at'
+        | 'updated_at'
+        | 'idempotency_key'
+        | 'raw_input'
+        | 'fx_rate_date'
+        | 'fx_rate_source'
+      >,
+  base: CurrencyCode,
+): Transaction {
+  const currency = assertCurrencyCode(row.currency);
+  return {
+    id: row.id,
+    householdId: row.household_id,
+    accountId: row.account_id,
+    type: row.type,
+    amount: money(fromDbMinor(row.amount_minor), currency),
+    baseAmount: money(fromDbMinor(row.base_amount_minor), base),
+    // numeric → number у JSON; для показу курсу точності double достатньо, розрахунки — у БД.
+    fxRate: row.fx_rate === null ? null : String(row.fx_rate),
+    occurredAt: row.occurred_at,
+    localDate: row.local_date as LocalDate,
+    categoryId: row.category_id,
+    merchant: row.merchant,
+    note: row.note,
+    isShared: row.is_shared,
+    userId: row.user_id,
+    source: row.source,
+    deletedAt: row.deleted_at,
+  };
+}
+
+function toAccount(row: Tables<'accounts'>): Account {
+  const currency = assertCurrencyCode(row.currency);
+  return {
+    id: row.id,
+    householdId: row.household_id,
+    name: row.name,
+    type: row.type,
+    currency,
+    openingBalance: money(fromDbMinor(row.opening_balance_minor), currency),
+    isActive: row.is_active,
+    sortOrder: row.sort_order,
+    archived: row.deleted_at !== null,
+  };
+}
+
+function toCategory(row: Tables<'categories'>): Category {
+  return {
+    id: row.id,
+    householdId: row.household_id,
+    parentId: row.parent_id,
+    kind: row.kind,
+    name: row.name,
+    icon: row.icon,
+    isSystem: row.is_system,
+    sortOrder: row.sort_order,
+    archived: row.deleted_at !== null,
+  };
+}
+
+/**
+ * FinanceRepository поверх Supabase. Працює з правами поточного користувача (RLS):
+ * web — anon key + сесія, бот — сесія від імені привʼязаного користувача.
+ */
+export function createSupabaseFinanceRepository(client: CrabSupabaseClient): FinanceRepository {
+  // Базова валюта household потрібна для baseAmount; кешуємо на час життя репозиторію.
+  const baseCurrency = new Map<string, CurrencyCode>();
+  async function baseOf(householdId: string): Promise<CurrencyCode> {
+    const cached = baseCurrency.get(householdId);
+    if (cached) return cached;
+    const row = unwrap(
+      await client.from('households').select('base_currency').eq('id', householdId).maybeSingle(),
+    );
+    const code = assertCurrencyCode(row.base_currency);
+    baseCurrency.set(householdId, code);
+    return code;
+  }
+  async function tx(row: TxRow): Promise<Transaction> {
+    return toTransaction(row, await baseOf(row.household_id));
+  }
+
+  return {
+    async listHouseholds(): Promise<Household[]> {
+      const rows = unwrap(await client.rpc('my_households'));
+      return rows.map((r) => {
+        const settings = householdSettings({
+          baseCurrency: r.base_currency,
+          timeZone: r.time_zone,
+          monthStartDay: r.month_start_day,
+        });
+        baseCurrency.set(r.household_id, settings.baseCurrency);
+        return {
+          id: r.household_id,
+          name: r.name,
+          role: r.role,
+          settings,
+          locale: r.locale === 'en' ? 'en' : 'uk',
+          // типи генератора вважають колонки RETURNS TABLE не-null; насправді deleted_at nullable
+          deletedAt: r.deleted_at,
+          isCurrent: r.is_current,
+        };
+      });
+    },
+
+    async createHousehold(input) {
+      return unwrap(
+        await client.rpc('create_household', {
+          p_name: input.name,
+          p_display_name: input.displayName,
+          p_base_currency: input.baseCurrency,
+          p_time_zone: input.timeZone,
+          p_locale: input.locale,
+          p_month_start_day: input.monthStartDay,
+        }),
+      );
+    },
+
+    async updateHousehold(id, patch) {
+      const update: Database['public']['Tables']['households']['Update'] = {};
+      if (patch.name !== undefined) update.name = patch.name;
+      if (patch.timeZone !== undefined) update.time_zone = patch.timeZone;
+      if (patch.locale !== undefined) update.locale = patch.locale;
+      if (patch.monthStartDay !== undefined) update.month_start_day = patch.monthStartDay;
+      const result = await client.from('households').update(update).eq('id', id).select('id');
+      if (unwrap(result).length === 0)
+        throw new ForbiddenError('Only an owner can change settings');
+    },
+
+    async setCurrentHousehold(id) {
+      check(await client.rpc('set_current_household', { p_household_id: id }));
+    },
+    async deleteHousehold(id) {
+      check(await client.rpc('delete_household', { p_household_id: id }));
+    },
+    async restoreHousehold(id) {
+      check(await client.rpc('restore_household', { p_household_id: id }));
+    },
+    async createInvite(householdId) {
+      const [row] = unwrap(
+        await client.rpc('create_household_invite', { p_household_id: householdId }),
+      );
+      if (!row) throw new NotFoundError();
+      return { token: row.token, expiresAt: row.expires_at };
+    },
+    async acceptInvite(token, displayName) {
+      return unwrap(
+        await client.rpc('accept_household_invite', {
+          p_token: token,
+          p_display_name: displayName,
+        }),
+      );
+    },
+    async listMembers(householdId) {
+      const rows = unwrap(
+        await client
+          .from('profiles')
+          .select('user_id, display_name, role')
+          .eq('household_id', householdId)
+          .order('created_at'),
+      );
+      return rows.map((r) => ({ userId: r.user_id, displayName: r.display_name, role: r.role }));
+    },
+
+    async listAccounts(householdId) {
+      const rows = unwrap(
+        await client
+          .from('accounts')
+          .select('*')
+          .eq('household_id', householdId)
+          .order('sort_order')
+          .order('name'),
+      );
+      return rows.map(toAccount);
+    },
+    async accountBalances(householdId) {
+      const rows = unwrap(await client.rpc('account_balances', { p_household_id: householdId }));
+      return rows.map((r) => ({
+        accountId: r.account_id,
+        balanceMinor: fromDbMinor(r.balance_minor),
+      }));
+    },
+    async createAccount(input) {
+      const row = unwrap(
+        await client
+          .from('accounts')
+          .insert({
+            household_id: input.householdId,
+            name: input.name,
+            type: input.type,
+            currency: input.currency,
+            opening_balance_minor: toDbMinor(input.openingBalanceMinor),
+            sort_order: input.sortOrder,
+          })
+          .select('*')
+          .single(),
+      );
+      return toAccount(row);
+    },
+    async updateAccount(id, patch) {
+      const update: Database['public']['Tables']['accounts']['Update'] = {};
+      if (patch.name !== undefined) update.name = patch.name;
+      if (patch.type !== undefined) update.type = patch.type;
+      if (patch.openingBalanceMinor !== undefined)
+        update.opening_balance_minor = toDbMinor(patch.openingBalanceMinor);
+      if (patch.isActive !== undefined) update.is_active = patch.isActive;
+      if (patch.sortOrder !== undefined) update.sort_order = patch.sortOrder;
+      if (patch.archived !== undefined)
+        update.deleted_at = patch.archived ? new Date().toISOString() : null;
+      return toAccount(
+        unwrap(await client.from('accounts').update(update).eq('id', id).select('*').single()),
+      );
+    },
+
+    async listCategories(householdId) {
+      const rows = unwrap(
+        await client
+          .from('categories')
+          .select('*')
+          .eq('household_id', householdId)
+          .order('sort_order')
+          .order('name'),
+      );
+      return rows.map(toCategory);
+    },
+    async createCategory(input) {
+      const row = unwrap(
+        await client
+          .from('categories')
+          .insert({
+            household_id: input.householdId,
+            parent_id: input.parentId,
+            kind: input.kind,
+            name: input.name,
+            icon: input.icon,
+            sort_order: 100,
+          })
+          .select('*')
+          .single(),
+      );
+      return toCategory(row);
+    },
+    async updateCategory(id, patch) {
+      const update: Database['public']['Tables']['categories']['Update'] = {};
+      if (patch.name !== undefined) update.name = patch.name;
+      if (patch.icon !== undefined) update.icon = patch.icon;
+      if (patch.archived !== undefined)
+        update.deleted_at = patch.archived ? new Date().toISOString() : null;
+      return toCategory(
+        unwrap(await client.from('categories').update(update).eq('id', id).select('*').single()),
+      );
+    },
+
+    async getTransaction(id) {
+      const result = await client.from('transactions').select('*').eq('id', id).maybeSingle();
+      check(result);
+      return result.data ? tx(result.data) : null;
+    },
+    async listTransactions(filter) {
+      let q = client
+        .from('transactions')
+        .select(TX_COLUMNS)
+        .eq('household_id', filter.householdId)
+        .is('deleted_at', null)
+        .gte('local_date', filter.from)
+        .lt('local_date', filter.to);
+      if (filter.accountId) q = q.eq('account_id', filter.accountId);
+      if (filter.categoryIds) q = q.in('category_id', [...filter.categoryIds]);
+      if (filter.isShared !== undefined) q = q.eq('is_shared', filter.isShared);
+      if (filter.type) q = q.eq('type', filter.type);
+      const rows = unwrap(
+        await q
+          .order('local_date', { ascending: false })
+          .order('occurred_at', { ascending: false })
+          .limit(filter.limit ?? 1000),
+      );
+      const base = await baseOf(filter.householdId);
+      return rows.map((r) => toTransaction(r, base));
+    },
+    async createTransaction(input) {
+      const row = unwrap(
+        await client
+          .rpc('create_transaction', {
+            p_household_id: input.householdId,
+            p_account_id: input.accountId,
+            p_type: input.type,
+            p_amount_minor: toDbMinor(input.amountMinor),
+            p_occurred_at: input.occurredAt,
+            p_local_date: input.localDate,
+            ...(input.categoryId ? { p_category_id: input.categoryId } : {}),
+            ...(input.merchant ? { p_merchant: input.merchant } : {}),
+            ...(input.note ? { p_note: input.note } : {}),
+            p_is_shared: input.isShared,
+            p_source: input.source,
+            ...(input.rawInput ? { p_raw_input: input.rawInput } : {}),
+            ...(input.idempotencyKey ? { p_idempotency_key: input.idempotencyKey } : {}),
+            // курс — десятковий рядок; PostgREST сам приведе його до numeric без втрати точності
+            ...(input.fxRate
+              ? {
+                  p_fx_rate: input.fxRate as unknown as number,
+                  p_fx_rate_source: 'manual' as const,
+                }
+              : {}),
+          })
+          .single(),
+      );
+      return tx(row);
+    },
+    async updateTransaction(id, patch) {
+      const body: Record<string, string | number | boolean | null> = {};
+      if (patch.accountId !== undefined) body.account_id = patch.accountId;
+      if (patch.type !== undefined) body.type = patch.type;
+      if (patch.amountMinor !== undefined) body.amount_minor = toDbMinor(patch.amountMinor);
+      if (patch.occurredAt !== undefined) body.occurred_at = patch.occurredAt;
+      if (patch.localDate !== undefined) body.local_date = patch.localDate;
+      if (patch.categoryId !== undefined) body.category_id = patch.categoryId;
+      if (patch.merchant !== undefined) body.merchant = patch.merchant;
+      if (patch.note !== undefined) body.note = patch.note;
+      if (patch.isShared !== undefined) body.is_shared = patch.isShared;
+      if (patch.fxRate !== undefined) {
+        body.fx_rate = patch.fxRate;
+        body.fx_rate_source = 'manual';
+      }
+      return tx(
+        unwrap(
+          await client.rpc('update_transaction', { p_transaction_id: id, p_patch: body }).single(),
+        ),
+      );
+    },
+    async deleteTransaction(id) {
+      return tx(unwrap(await client.rpc('delete_transaction', { p_transaction_id: id }).single()));
+    },
+    async undoTransaction(id) {
+      return tx(unwrap(await client.rpc('undo_transaction', { p_transaction_id: id }).single()));
+    },
+    async undoLastAction(householdId) {
+      return tx(
+        unwrap(await client.rpc('undo_last_action', { p_household_id: householdId }).single()),
+      );
+    },
+    async periodTotals(filter) {
+      const rows = unwrap(
+        await client.rpc('period_summary', {
+          p_household_id: filter.householdId,
+          p_from: filter.from,
+          p_to: filter.to,
+          ...(filter.accountId ? { p_account_id: filter.accountId } : {}),
+          ...(filter.isShared !== undefined ? { p_is_shared: filter.isShared } : {}),
+        }),
+      );
+      return rows.map((r) => ({
+        type: r.type,
+        categoryId: (r.category_id as string | null) ?? null,
+        totalMinor: fromDbMinor(r.total_minor),
+        count: r.tx_count,
+      }));
+    },
+  };
+}

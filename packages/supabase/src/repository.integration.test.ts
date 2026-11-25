@@ -1,0 +1,160 @@
+/**
+ * Інтеграційний тест адаптера проти локального Supabase (`pnpm supabase:start`).
+ * Пропускається, якщо не задані SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY
+ * (у CI їх експортує job `db` після `supabase start`).
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  ForbiddenError,
+  FxRateMissingError,
+  NotFoundError,
+  type FinanceServices,
+  createFinanceServices,
+  money,
+} from '@crab/core';
+import { createClient } from '@supabase/supabase-js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { type CrabSupabaseClient, createSupabaseFinanceRepository } from './repository.js';
+
+const url = process.env.SUPABASE_URL;
+const anonKey = process.env.SUPABASE_ANON_KEY;
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const enabled = Boolean(url && anonKey && serviceKey);
+
+async function signedInClient(): Promise<CrabSupabaseClient> {
+  if (!url || !anonKey || !serviceKey) throw new Error('env');
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const email = `it-${randomUUID()}@example.test`;
+  const password = `pw-${randomUUID()}`;
+  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (created.error) throw created.error;
+  const client: CrabSupabaseClient = createClient(url, anonKey, {
+    auth: { persistSession: false },
+  });
+  const signed = await client.auth.signInWithPassword({ email, password });
+  if (signed.error) throw signed.error;
+  return client;
+}
+
+describe.skipIf(!enabled)('Supabase FinanceRepository (інтеграція)', () => {
+  let owner: FinanceServices;
+  let stranger: FinanceServices;
+  let member: FinanceServices;
+  let hid: string;
+
+  beforeAll(async () => {
+    owner = createFinanceServices(createSupabaseFinanceRepository(await signedInClient()));
+    stranger = createFinanceServices(createSupabaseFinanceRepository(await signedInClient()));
+    member = createFinanceServices(createSupabaseFinanceRepository(await signedInClient()));
+    hid = await owner.households.create({ name: 'Інтеграція', displayName: 'Власник' });
+  });
+
+  it('household поточний, дефолтні категорії засіяні', async () => {
+    expect((await owner.households.current())?.id).toBe(hid);
+    const tree = await owner.categories.tree(hid, 'expense');
+    expect(tree.length).toBeGreaterThan(5);
+    expect(tree.some((n) => n.children.length > 0)).toBe(true);
+  });
+
+  it('повний цикл транзакції: create → list → summary → update → delete → undo', async () => {
+    const card = await owner.accounts.create({
+      householdId: hid,
+      name: 'Картка',
+      type: 'card',
+      currency: 'UAH',
+      openingBalance: '1000',
+    });
+    const food = (await owner.categories.tree(hid, 'expense'))[0];
+    if (!food) throw new Error('no categories');
+    const tx = await owner.transactions.create({
+      householdId: hid,
+      accountId: card.id,
+      type: 'expense',
+      amount: '65,50',
+      categoryId: food.id,
+      merchant: 'Сільпо',
+    });
+    expect(tx.amount).toEqual(money(6550n, 'UAH'));
+    expect(tx.baseAmount).toEqual(money(6550n, 'UAH'));
+
+    const listed = await owner.transactions.list({ householdId: hid });
+    expect(listed.items.map((t) => t.id)).toContain(tx.id);
+    const summary = await owner.transactions.summary({ householdId: hid });
+    expect(summary.expense.amount).toBe(6550n);
+    expect(summary.expenseByCategory[0]?.categoryId).toBe(food.id);
+
+    const upd = await owner.transactions.update(tx.id, { amount: '70' });
+    expect(upd.amount.amount).toBe(7000n);
+    const balances = await owner.accounts.listWithBalances(hid);
+    expect(balances.find((a) => a.id === card.id)?.balance.amount).toBe(100000n - 7000n);
+
+    await owner.transactions.remove(tx.id);
+    expect((await owner.transactions.list({ householdId: hid })).items).toHaveLength(0);
+    const restored = await owner.transactions.undo(tx.id);
+    expect(restored.deletedAt).toBeNull();
+    expect(restored.amount.amount).toBe(7000n);
+  });
+
+  it('валюта: без курсу — FxRateMissingError, з ручним — base у гривні', async () => {
+    const usd = await owner.accounts.create({
+      householdId: hid,
+      name: 'USD',
+      type: 'cash',
+      currency: 'USD',
+    });
+    await expect(
+      owner.transactions.create({
+        householdId: hid,
+        accountId: usd.id,
+        type: 'expense',
+        amount: '10',
+        localDate: '2001-01-01',
+      }),
+    ).rejects.toBeInstanceOf(FxRateMissingError);
+    const tx = await owner.transactions.create({
+      householdId: hid,
+      accountId: usd.id,
+      type: 'expense',
+      amount: '10.01',
+      fxRate: '41.2345',
+    });
+    expect(tx.baseAmount).toEqual(money(41276n, 'UAH')); // 1001 × 41.2345 = 41275.73 → 41276
+    expect(tx.fxRate).toBe('41.2345');
+  });
+
+  it('чужий користувач не бачить і не змінює household', async () => {
+    expect(await stranger.households.list()).toEqual([]);
+    expect(await stranger.accounts.list(hid)).toEqual([]);
+    const any = (await owner.transactions.list({ householdId: hid })).items[0];
+    if (!any) throw new Error('no tx');
+    await expect(stranger.transactions.update(any.id, { amount: '1' })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    await expect(stranger.households.invite(hid)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('інвайт: member приєднується, бачить спільне, не бачить особисте власника', async () => {
+    const card = (await owner.accounts.list(hid))[0];
+    if (!card) throw new Error('no account');
+    await owner.transactions.create({
+      householdId: hid,
+      accountId: card.id,
+      type: 'expense',
+      amount: '1',
+      isShared: false,
+      note: 'особисте',
+    });
+    const { token } = await owner.households.invite(hid);
+    expect(await member.households.acceptInvite(token, 'Учасник')).toBe(hid);
+    const seen = await member.transactions.list({ householdId: hid });
+    expect(seen.items.length).toBeGreaterThan(0);
+    expect(seen.items.some((t) => t.note === 'особисте')).toBe(false);
+    expect((await owner.households.members(hid)).map((m) => m.role).sort()).toEqual([
+      'member',
+      'owner',
+    ]);
+    await expect(member.households.updateSettings(hid, { name: 'Злам' })).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+  });
+});
