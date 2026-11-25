@@ -15,7 +15,8 @@
  */
 const DEFAULT_EMAIL = 'demo@crabs.test';
 const HOUSEHOLD_NAME = 'Демо-бюджет';
-const DISPLAY_NAME = 'Максим';
+// Окреме імʼя, щоб демо-учасника не плутали з реальним власником акаунта.
+const DISPLAY_NAME = 'Демо-користувач';
 const TZ = 'Europe/Kyiv';
 const PERIOD_START = '2026-08-26';
 const PERIOD_END = '2026-11-25';
@@ -223,7 +224,7 @@ async function ensureUser(
   const id = asString(match.id, 'id');
   await http(url, serviceKey, `/auth/v1/admin/users/${id}`, {
     method: 'PUT',
-    body: { password, email_confirm: true },
+    body: { password, email_confirm: true, user_metadata: { display_name: DISPLAY_NAME } },
   });
   console.log('Updated existing auth user', email);
   return id;
@@ -953,7 +954,7 @@ async function main(): Promise<void> {
     usd: openingFor('usd', plan.txs, plan.transfers, 65_000),
   };
 
-  await ensureUser(url, serviceKey, email, password);
+  const userId = await ensureUser(url, serviceKey, email, password);
   const accessToken = await signIn(url, anonKey, email, password);
   const userApi = <T>(path: string, init?: Parameters<typeof http>[3]) =>
     http<T>(url, anonKey, path, { ...init, token: accessToken });
@@ -982,6 +983,11 @@ async function main(): Promise<void> {
     await userApi('/rest/v1/rpc/set_current_household', {
       method: 'POST',
       body: { p_household_id: householdId },
+    });
+    // Старі запуски створювали профіль з чужим імʼям — вирівнюємо.
+    await userApi(`/rest/v1/profiles?household_id=eq.${householdId}&user_id=eq.${userId}`, {
+      method: 'PATCH',
+      body: { display_name: DISPLAY_NAME },
     });
   }
   if (!householdId) throw new Error('Household id missing');

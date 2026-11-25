@@ -64,6 +64,8 @@ export interface FinanceRepository {
   listMembers(householdId: string): Promise<Member[]>;
   /** Мої роль, ім'я і рахунок бота в household. */
   memberSettings(householdId: string): Promise<MemberSettings>;
+  /** Змінити моє імʼя в household (як мене бачать інші учасники). */
+  setMyDisplayName(householdId: string, displayName: string): Promise<void>;
   setDefaultAccount(householdId: string, accountId: string | null): Promise<void>;
   /** Увімкнути/вимкнути мої алерти бюджетів у Telegram. */
   setBudgetNotifications(householdId: string, enabled: boolean): Promise<void>;

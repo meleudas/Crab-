@@ -279,6 +279,16 @@ export function createMemoryRepository(
         weeklyDigest: !digestOff.has(hid),
       });
     },
+    setMyDisplayName(hid, displayName) {
+      household(hid);
+      const list = members.get(hid) ?? [];
+      if (!list.some((m) => m.userId === userId)) throw new NotFoundError();
+      members.set(
+        hid,
+        list.map((m) => (m.userId === userId ? { ...m, displayName } : m)),
+      );
+      return Promise.resolve();
+    },
     setDefaultAccount(hid, accountId) {
       household(hid);
       if (

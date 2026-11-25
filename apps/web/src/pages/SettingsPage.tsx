@@ -32,6 +32,7 @@ export function SettingsPage() {
     queryKey: keys.members(household.id),
     queryFn: () => services.households.members(household.id),
   });
+  const me = (members.data ?? []).find((m) => m.userId === user?.id);
   const households = useHouseholds();
   const deleted = (households.data ?? []).filter((h) => h.deletedAt !== null);
 
@@ -114,11 +115,14 @@ export function SettingsPage() {
         </form>
 
         <section className="card">
-          <h2>{t('settings.members')}</h2>
-          <ul className="members">
+          <h2 id="settings-members">{t('settings.members')}</h2>
+          <ul className="members" aria-labelledby="settings-members">
             {(members.data ?? []).map((m) => (
               <li key={m.userId}>
-                {m.displayName}{' '}
+                {m.displayName}
+                {m.userId === user?.id && (
+                  <span className="muted"> ({t('settings.you')})</span>
+                )}{' '}
                 <span className="badge">
                   {t(m.role === 'owner' ? 'settings.owner' : 'settings.member')}
                 </span>
@@ -140,6 +144,7 @@ export function SettingsPage() {
               </li>
             ))}
           </ul>
+          {me && <MyNameForm key={me.displayName} current={me.displayName} />}
           {isOwner && (
             <>
               <button
@@ -230,5 +235,48 @@ export function SettingsPage() {
         />
       )}
     </div>
+  );
+}
+
+/** Моє імʼя в цьому бюджеті — так мене бачать інші учасники (у списку, фільтрах, аналітиці). */
+function MyNameForm({ current }: { current: string }) {
+  const { t } = useI18n();
+  const household = useHousehold();
+  const services = useServices();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [value, setValue] = useState(current);
+  const rename = useMutation({
+    mutationFn: () => services.households.setMyDisplayName(household.id, value),
+    onSuccess: async () => {
+      toast.show(t('settings.saved'));
+      await queryClient.invalidateQueries({ queryKey: keys.members(household.id) });
+    },
+  });
+  return (
+    <form
+      className="my-name"
+      onSubmit={(e: SyntheticEvent) => {
+        e.preventDefault();
+        rename.mutate();
+      }}
+    >
+      <Field label={t('settings.myName')} hint={t('onboarding.displayNameHint')}>
+        <input
+          value={value}
+          maxLength={64}
+          onChange={(e) => {
+            setValue(e.target.value);
+          }}
+        />
+      </Field>
+      <ErrorBanner message={rename.error ? errorMessage(t, rename.error) : null} />
+      <button
+        type="submit"
+        disabled={rename.isPending || value.trim() === '' || value.trim() === current}
+      >
+        {t('settings.myNameSave')}
+      </button>
+    </form>
   );
 }

@@ -81,6 +81,11 @@ export function createHouseholdService(repo: FinanceRepository) {
     /** Мої налаштування в household: роль, ім'я, рахунок бота за замовчуванням. */
     settings: (householdId: string) => repo.memberSettings(householdId),
 
+    /** Моє імʼя в household — так мене бачать інші учасники. */
+    async setMyDisplayName(householdId: string, displayName: string): Promise<void> {
+      await repo.setMyDisplayName(householdId, required(displayName, 'displayName', 64));
+    },
+
     /** Рахунок, який бот бере, якщо в повідомленні рахунок не вказано (null — скинути). */
     async setDefaultAccount(householdId: string, accountId: string | null): Promise<void> {
       if (accountId !== null) {
