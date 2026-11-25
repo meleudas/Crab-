@@ -4,7 +4,9 @@ import {
   MAX_VOICE_SECONDS,
   gateProvider,
   isSimpleEntry,
-  parseEntryWithAi,
+  parseEntryWithAiCached,
+  OPENROUTER_DEFAULT_PARSE_MODEL,
+  OPENROUTER_DEFAULT_VISION_MODEL,
   transcribeVoice,
   voicePrompt,
 } from '@crab/ai';
@@ -74,6 +76,9 @@ export interface BotDeps {
   readonly clock?: () => InstantInput;
   /** AI-провайдер (OpenRouter); null — лише правила, голосові недоступні. */
   readonly ai?: AiProvider | null;
+  /** Моделі для ключа кешу розбору (за замовчуванням — константи OpenRouter). */
+  readonly parseModel?: string;
+  readonly visionModel?: string;
   /** Алерти бюджетів; за замовчуванням — поверх того ж backend і telegram. */
   readonly notifier?: BudgetNotifier;
   /** Тихі години 22:00–8:00 для push-алертів (за замовчуванням увімкнені). */
@@ -112,6 +117,8 @@ const RATE_RE = /^\d+(?:[.,]\d{1,10})?$/;
 export function createBot(deps: BotDeps) {
   const { telegram, backend } = deps;
   const ai = deps.ai ?? null;
+  const parseModel = deps.parseModel ?? OPENROUTER_DEFAULT_PARSE_MODEL;
+  const visionModel = deps.visionModel ?? OPENROUTER_DEFAULT_VISION_MODEL;
   const log = deps.logger ?? {
     error: (m: string, e: unknown) => {
       console.error(m, e);
@@ -165,6 +172,7 @@ export function createBot(deps: BotDeps) {
   const receipts = createReceiptFlow({
     telegram,
     ai,
+    visionModel,
     log,
     aiAllowed: (ctx) => aiAllowed(ctx),
     aiRate: (ctx) => overLimit(ctx, 'ai'),
@@ -380,7 +388,7 @@ export function createBot(deps: BotDeps) {
             return !gate.limited;
           })
         : null;
-    const result = await parseEntryWithAi(
+    const result = await parseEntryWithAiCached(
       text,
       {
         accounts,
@@ -389,7 +397,14 @@ export function createBot(deps: BotDeps) {
         baseCurrency: ctx.household.settings.baseCurrency,
         rules,
       },
-      { provider, onSecurity: onAiInjection(log) },
+      {
+        provider,
+        onSecurity: onAiInjection(log),
+        store: ctx.session.parseCache,
+        userId: ctx.session.userId,
+        householdId: ctx.household.id,
+        model: parseModel,
+      },
     );
     const capped =
       ai !== null &&

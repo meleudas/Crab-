@@ -1,10 +1,12 @@
 import {
   type Json,
   type LocalDate,
+  TtlCache,
   assertCurrencyCode,
   createFinanceServices,
   money,
   scrubText,
+  withLookupCache,
 } from '@crab/core';
 import {
   type CrabSupabaseClient,
@@ -12,6 +14,7 @@ import {
   mapPostgrestError,
 } from '@crab/supabase';
 import { createClient } from '@supabase/supabase-js';
+import { createSupabaseAiParseCache } from './ai-parse-cache.js';
 import type { AlertStore, BotBackend, LlmCallStore, OpsHealth } from './backend.js';
 import type {
   Draft,
@@ -246,6 +249,9 @@ export function createSupabaseAlertStore(client: CrabSupabaseClient): AlertStore
 export function createSupabaseBotBackend(config: SupabaseBotConfig): BotBackend {
   const opts = { auth: { persistSession: false, autoRefreshToken: false } };
   const service: CrabSupabaseClient = createClient(config.url, config.serviceRoleKey, opts);
+  // Спільний кеш isolate: категорії, правила, налаштування, рахунки. Ключі містять userId
+  // там, де дані особисті (правила, settings, список household).
+  const lookups = new TtlCache({ max: 1000 });
   const check = (error: Parameters<typeof mapPostgrestError>[0] | null) => {
     if (error) throw mapPostgrestError(error);
   };
@@ -279,11 +285,16 @@ export function createSupabaseBotBackend(config: SupabaseBotConfig): BotBackend 
         ...opts,
         global: { headers: { Authorization: `Bearer ${jwt}` } },
       });
+      const repo = withLookupCache(createSupabaseFinanceRepository(client), {
+        cache: lookups,
+        userId,
+      });
       return {
         userId,
-        services: createFinanceServices(createSupabaseFinanceRepository(client)),
+        services: createFinanceServices(repo),
         drafts: createSupabaseDraftStore(client),
         llmCalls: createSupabaseLlmCallStore(client),
+        parseCache: createSupabaseAiParseCache(client),
         alerts: createSupabaseAlertStore(client),
       };
     },

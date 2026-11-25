@@ -1,4 +1,4 @@
-import { type Env, MissingEnvError, aiFromEnv } from './ai-env.js';
+import { type Env, MissingEnvError, aiFromEnv, aiModelsFromEnv } from './ai-env.js';
 import { createBot } from './bot.js';
 import { createSupabaseBotBackend } from './supabase-backend.js';
 import { createTelegramApi } from './telegram.js';
@@ -32,7 +32,15 @@ export function botFromEnv(env: Env) {
     jwtSecret: required(env, 'CRAB_JWT_SECRET', 'SUPABASE_JWT_SECRET'),
   });
   const logger = loggerFromEnv(env, 'telegram-bot');
-  const bot = createBot({ telegram, backend, ai: aiFromEnv(env, logger), logger });
+  const models = aiModelsFromEnv(env);
+  const bot = createBot({
+    telegram,
+    backend,
+    ai: aiFromEnv(env, logger),
+    parseModel: models.parse,
+    visionModel: models.vision,
+    logger,
+  });
   return { bot, telegram, backend, logger };
 }
 

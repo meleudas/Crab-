@@ -168,6 +168,64 @@ export type Database = {
           },
         ];
       };
+      ai_parse_cache: {
+        Row: {
+          content_hash: string;
+          created_at: string;
+          expires_at: string;
+          household_id: string;
+          id: number;
+          model: string;
+          prompt_version: string;
+          purpose: string;
+          result: NonNullable<Json>;
+          rules_version: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          content_hash: string;
+          created_at?: string;
+          expires_at: string;
+          household_id: string;
+          id?: never;
+          model: string;
+          prompt_version: string;
+          purpose: string;
+          result: NonNullable<Json>;
+          rules_version: string;
+          user_id?: string;
+        };
+        Update: {
+          content_hash?: string;
+          created_at?: string;
+          expires_at?: string;
+          household_id?: string;
+          id?: never;
+          model?: string;
+          prompt_version?: string;
+          purpose?: string;
+          result?: NonNullable<Json>;
+          rules_version?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'ai_parse_cache_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'ai_parse_cache_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
       audit_log: {
         Row: {
           action: string;
@@ -2149,6 +2207,17 @@ export type Database = {
           user_id: string;
         }[];
       };
+      lookup_ai_parse_cache: {
+        Args: {
+          p_content_hash: string;
+          p_household_id: string;
+          p_model: string;
+          p_prompt_version: string;
+          p_purpose: string;
+          p_rules_version: string;
+        };
+        Returns: Json;
+      };
       my_households: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -2345,6 +2414,19 @@ export type Database = {
         };
       };
       skip_recurring_occurrence: { Args: { p_occurrence_id: string }; Returns: undefined };
+      store_ai_parse_cache: {
+        Args: {
+          p_content_hash: string;
+          p_household_id: string;
+          p_model: string;
+          p_prompt_version: string;
+          p_purpose: string;
+          p_result: Json;
+          p_rules_version: string;
+          p_ttl_sec: number;
+        };
+        Returns: undefined;
+      };
       touch_merchant_rule: { Args: { p_rule_id: string }; Returns: undefined };
       undo_last_action: {
         Args: { p_household_id: string };

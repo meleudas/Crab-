@@ -34,7 +34,7 @@
 - `occurred_at timestamptz` (UTC) + `local_date date`. Якщо клієнт не передав `local_date`, тригер рахує її в таймзоні household. Коли household змінює таймзону, існуючі `local_date` **не перераховуються**.
 - `is_shared`: спільна чи особиста. `source` + `raw_input` для відладки, `idempotency_key` унікальний у межах household (захист від повторної доставки Telegram-апдейту).
 - Soft delete через `deleted_at`. Жорстке видалення доступне лише owner'у.
-- Основний індекс: `(household_id, type, local_date, category_id) INCLUDE (base_amount_minor, …) WHERE deleted_at IS NULL`. Він покриває запит «витрати за період по категоріях».
+- Основний індекс: `(household_id, type, local_date, category_id) INCLUDE (base_amount_minor, …) WHERE deleted_at IS NULL`. Він покриває запит «витрати за період по категоріях». Додатково: `(household_id, account_id, local_date)` і `(household_id, user_id, local_date)` для аналітики з фільтром за рахунком або учасником; `fx_rates_nbu_date_idx` — вибірка курсів НБУ на дату.
 
 Гроші в БД — `bigint`. Генератор типів мапить його в TS `number`, тож точність гарантована до 2^53 мінімальних одиниць. Дробове значення у вигляді рядка (`'65.5'`, саме так його надсилає PostgREST) відхиляється з помилкою `22P02`.
 
@@ -178,6 +178,7 @@ Supabase автоматично видає `anon`/`authenticated` усі пра�
 - **`transaction_source`** отримав значення `telegram_voice` (записи з голосових).
 - **`merchant_rules(household_id, user_id, pattern, category_id, source, hits)`** — персональні правила «слово → категорія», `unique (household_id, user_id, pattern)`. `pattern` має від 2 до 80 символів у нижньому регістрі. RLS: лише власні рядки (owner не бачить правил member'а), змінювати можна лише `category_id`, `source` і `hits`. RPC `learn_merchant_rule(household, pattern, category)` — upsert, категорія має бути активною в цьому household (`P0002`). `touch_merchant_rule(id)` збільшує `hits`.
 - **`llm_calls`** — журнал викликів AI: `purpose parse_entry|transcribe`, провайдер, модель, `prompt_version`, `status ok|invalid|error`, `error`, токени, `audio_seconds`, `cost_usd`, `latency_ms`, `accepted`, `corrected`. Тексту повідомлень тут немає. RLS: лише власні рядки. Оновлювати можна лише `accepted` і `corrected`.
+- **`ai_parse_cache`** — кеш однакових AI-розборів (текст / фото чека): ключ `(user_id, household_id, purpose, content_hash, rules_version, prompt_version, model)`, `result jsonb`, `expires_at`. TTL 7 днів для тексту, 30 для чека. RLS: прямого доступу немає, лише RPC `lookup_ai_parse_cache` / `store_ai_parse_cache` під своїм JWT. Прострочені рядки прибирає `private.purge_ops`.
 - **`profiles.notify_budget_telegram`** (за замовчуванням `true`). `my_member_settings` повертає ще й це поле, а `set_budget_notifications(household, enabled)` його змінює.
 - **Черга `private.jobs(kind, household_id, payload, dedupe_key, status pending|running|done|failed, attempts, available_at, locked_at, last_error)`**. Унікальний `dedupe_key` серед `pending`. Тригер `transactions_budget_check` (після insert/update витрати, коли витрачене могло зрости) ставить `budget_check` з ключем `budget_check:<household>:<local_date>`. Функції лише для service_role:
   - `bot_claim_jobs(kind, limit)` — `for update skip locked`; «завислі» задачі (running > 5 хв) видаються повторно;

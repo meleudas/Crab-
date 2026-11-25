@@ -280,6 +280,28 @@ describe('алерти бюджетів у Telegram (фаза 5)', () => {
   });
 });
 
+describe('кеш AI-розбору', () => {
+  it('другий такий самий текст не кличе модель', async () => {
+    const ai = createFakeAiProvider({
+      fallback: reply({
+        amount: '430',
+        category: 'Продукти',
+        merchant: 'АТБ',
+        date: '2026-11-23',
+        confidence: 1,
+      }),
+    });
+    const h = await createHarness({ ai });
+    await h.link();
+    const first = await h.say('вчора в атб лишив 430');
+    expect(plain(first?.text ?? '')).toContain('✨ Розпізнано AI');
+    expect(ai.requests).toHaveLength(1);
+    const second = await h.say('  Вчора в АТБ лишив 430 ');
+    expect(plain(second?.text ?? '')).toContain('✨ Розпізнано AI');
+    expect(ai.requests).toHaveLength(1);
+  });
+});
+
 describe('стенограма фази 5', () => {
   it('AI-текст, голос, навчання, алерт', async () => {
     let now = '2026-11-24T10:00:00Z';

@@ -1,5 +1,11 @@
 // Env → AI-провайдер. Окремо від config.ts, щоб бандл Edge Function «advisor» не тягнув бота.
-import { type AiProvider, createOpenRouterProvider, withRetry } from '@crab/ai';
+import {
+  type AiProvider,
+  OPENROUTER_DEFAULT_PARSE_MODEL,
+  OPENROUTER_DEFAULT_VISION_MODEL,
+  createOpenRouterProvider,
+  withRetry,
+} from '@crab/ai';
 
 export type Env = (name: string) => string | undefined;
 
@@ -47,4 +53,12 @@ export function aiFromEnv(env: Env, log?: AiEnvLog): AiProvider | null {
       });
     },
   });
+}
+
+/** Моделі для ключа кешу розбору: ті самі, що підуть у провайдер. */
+export function aiModelsFromEnv(env: Env): { parse: string; vision: string } {
+  return {
+    parse: env('AI_PARSE_MODEL') ?? OPENROUTER_DEFAULT_PARSE_MODEL,
+    vision: env('AI_VISION_MODEL') ?? OPENROUTER_DEFAULT_VISION_MODEL,
+  };
 }

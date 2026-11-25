@@ -1,4 +1,4 @@
-import type { AiCallRecord } from '@crab/ai';
+import { type AiCallRecord, type AiParseCacheStore, createMemoryAiParseCache } from '@crab/ai';
 import {
   type FinanceServices,
   type InstantInput,
@@ -49,6 +49,8 @@ export interface BotSession {
   readonly drafts: DraftStore;
   readonly llmCalls: LlmCallStore;
   readonly alerts: AlertStore;
+  /** Кеш однакових AI-розборів (БД у проді, памʼять у тестах). */
+  readonly parseCache: AiParseCacheStore;
 }
 
 /** Задача «перевірити бюджети household за день» (private.jobs, ставить тригер на транзакціях). */
@@ -294,10 +296,12 @@ export function createMemoryBotBackend(
   const alerts: { budgetId: string; month: LocalDate; level: AlertLevel; localDate: LocalDate }[] =
     [];
 
+  const parseCache = createMemoryAiParseCache();
   const session: BotSession = {
     userId,
     services,
     drafts,
+    parseCache,
     llmCalls: {
       async record(householdId, calls) {
         const ids: string[] = [];
