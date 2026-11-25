@@ -116,3 +116,14 @@ export {
   type AdvisorTurn,
   askAdvisor,
 } from './advisor/session.js';
+export {
+  DEFAULT_ATTEMPT_TIMEOUT_MS,
+  DEFAULT_RETRY_BUDGET_MS,
+  RETRYABLE_ERRORS,
+  type RetryInfo,
+  type RetryOperation,
+  type RetryOptions,
+  backoffDelay,
+  gateProvider,
+  withRetry,
+} from './retry.js';

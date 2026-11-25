@@ -38,6 +38,7 @@ export function AiLimitSettings() {
     <section className="card" aria-labelledby="ai-limit-title">
       <h2 id="ai-limit-title">{t('ai.title')}</h2>
       <p className="muted small">{t('ai.hint')}</p>
+      <p className="muted small">{t('ai.alertsHint')}</p>
       {data && (
         <>
           <p>

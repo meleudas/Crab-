@@ -18,6 +18,7 @@ import {
   receiptMismatch,
   receiptSumOk,
   ruleSubject,
+  type RateLimitResult,
 } from '@crab/core';
 import type { BotSession } from './backend.js';
 import type { Draft, DraftPayload, DraftReceipt } from './drafts.js';
@@ -41,6 +42,8 @@ export interface ReceiptFlowDeps {
   readonly log: { error(message: string, error: unknown): void };
   /** Чи не вичерпано денний ліміт AI household. */
   aiAllowed(ctx: FlowCtx): Promise<boolean>;
+  /** Фаза 10: ліміт частоти AI household; не null — понад ліміт. */
+  aiRate?(ctx: FlowCtx): Promise<RateLimitResult | null>;
   /** Попередження бюджету в картці після збереження (і claim, щоб push не дублював). */
   budgetWarning(
     ctx: FlowCtx,
@@ -240,6 +243,14 @@ export function createReceiptFlow(deps: ReceiptFlowDeps) {
     }
     if (!(await deps.aiAllowed(ctx))) {
       await telegram.sendMessage({ chat_id: ctx.chatId, text: T.AI_CAPPED_PHOTO });
+      return;
+    }
+    const limited = deps.aiRate ? await deps.aiRate(ctx) : null;
+    if (limited) {
+      await telegram.sendMessage({
+        chat_id: ctx.chatId,
+        text: T.aiRateLimitedText(limited.retryAfterSec),
+      });
       return;
     }
     const accounts = await ctx.accounts();

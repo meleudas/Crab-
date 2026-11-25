@@ -249,11 +249,11 @@ describe('parseEntryWithAi', () => {
     expect(r.entry.kind !== 'error' && r.entry.amount).toEqual({ kind: 'exact', value: '1200' });
   });
 
-  it('falls back to rules when the provider is down (one retry), not on auth errors', async () => {
+  it('falls back to rules when the provider is down (retries live in withRetry, phase 10)', async () => {
     const down = createFakeAiProvider({ fallback: new AiProviderError('unavailable', '503') });
     const r = await parseEntryWithAi('вчора в атб лишив 430', ctx, { provider: down });
     expect(r.fallback).toBe('provider_error');
-    expect(r.calls.map((c) => c.status)).toEqual(['error', 'error']);
+    expect(r.calls.map((c) => c.status)).toEqual(['error']);
     expect(r.entry.kind === 'transaction' && r.entry.categoryId).toBe('cat:Продукти');
 
     const auth = createFakeAiProvider({ fallback: new AiProviderError('auth', '401') });

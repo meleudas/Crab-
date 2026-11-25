@@ -856,6 +856,19 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
         }),
       );
     },
+    async consumeRateLimit(householdId, bucket) {
+      const rows = unwrap(
+        await client.rpc('consume_rate_limit', { p_household_id: householdId, p_bucket: bucket }),
+      );
+      const row = rows[0];
+      if (!row) throw new NotFoundError('Household not found');
+      return {
+        allowed: row.allowed,
+        hits: row.hits,
+        limit: row.max_hits,
+        retryAfterSec: row.retry_after_sec,
+      };
+    },
     async getTransfer(id) {
       const result = await client.from('transfers').select('*').eq('id', id).maybeSingle();
       check(result);

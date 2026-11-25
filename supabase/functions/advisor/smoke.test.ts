@@ -52,3 +52,16 @@ Deno.test('без SUPABASE_URL → 500 misconfigured', async () => {
   assertEquals(res.status, 500);
   assertEquals(await res.text(), 'misconfigured: SUPABASE_URL');
 });
+
+Deno.test(
+  'фаза 10: глибока перевірка — Supabase недоступний → 503 JSON, AI не налаштовано',
+  async () => {
+    const handle = createAdvisorEdgeHandler((n) => env[n]);
+    const res = await handle(new Request('http://edge/advisor/healthz?deep=1'));
+    assertEquals(res.status, 503);
+    const body = await res.json();
+    assertEquals(body.status, 'fail');
+    assertEquals(body.checks.supabase.status, 'fail');
+    assertEquals(body.checks.ai.status, 'warn');
+  },
+);

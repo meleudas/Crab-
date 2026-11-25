@@ -243,6 +243,8 @@ export const en: Record<MessageKey, string> = {
   'ai.off': 'AI is off',
   'ai.limit': 'Daily cap, $',
   'ai.ownerOnly': 'Only the owner can change the cap.',
+  'ai.alertsHint':
+    'The owner gets a Telegram warning when daily AI spending reaches 50%, 80% and 100% of the cap.',
   'tx.sourceReceipt': '🧾 from a receipt',
   'error.rate_conflict': 'Enter either the received amount or the rate, not both',
   'error.same_account': 'Choose two different accounts',
@@ -398,6 +400,8 @@ export const en: Record<MessageKey, string> = {
   'advisor.capped':
     'The household daily AI limit is used up — the advisor is back tomorrow. Numbers are in',
   'advisor.unavailable': 'The advisor is unavailable right now. Please try again later.',
+  'advisor.rateLimited':
+    'Too many AI requests from your household this hour. Try again in about {min} min.',
   'advisor.disclaimer':
     'The advisor gives no investment advice. Answers are computed from your records; if there is no data, it says so.',
   'live.connecting': '○ connecting',

@@ -1,5 +1,12 @@
 import { type AiProvider, askAdvisor } from '@crab/ai';
-import { ConflictError, type InstantInput, NotFoundError, ValidationError } from '@crab/core';
+import {
+  ConflictError,
+  type InstantInput,
+  NotFoundError,
+  type RateLimitResult,
+  ValidationError,
+} from '@crab/core';
+import { aiRateLimitedText } from './texts.js';
 import type { FlowCtx } from './receipt-flow.js';
 import type { InlineKeyboard, TelegramApi, TgCallbackQuery } from './telegram.js';
 
@@ -13,6 +20,8 @@ export interface AdvisorFlowDeps {
   readonly ai: AiProvider | null;
   readonly log: { error(message: string, error: unknown): void };
   readonly clock?: () => InstantInput;
+  /** Фаза 10: ліміт частоти AI household (порадник рахується як AI-запит). */
+  readonly aiRate?: (ctx: FlowCtx) => Promise<RateLimitResult | null>;
 }
 
 export const ASK_HELP = [
@@ -44,6 +53,16 @@ export function createAdvisorFlow(deps: AdvisorFlowDeps) {
     if (q === '') {
       await telegram.sendMessage({ chat_id: ctx.chatId, text: ASK_HELP });
       return;
+    }
+    if (deps.ai && deps.aiRate) {
+      const limited = await deps.aiRate(ctx);
+      if (limited) {
+        await telegram.sendMessage({
+          chat_id: ctx.chatId,
+          text: aiRateLimitedText(limited.retryAfterSec),
+        });
+        return;
+      }
     }
     if (deps.ai)
       await telegram

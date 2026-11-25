@@ -9,6 +9,7 @@ import {
   reminderText,
   withComment,
 } from './planning-texts.js';
+import { aiCostAlertText } from './texts.js';
 import type { TelegramApi } from './telegram.js';
 
 function payloadDate(job: QueueJob, key: string): LocalDate | null {
@@ -145,6 +146,38 @@ export function createPlanningJobs(deps: {
     return sent;
   }
 
+  /**
+   * Фаза 10 (рішення 67): витрати household на AI перетнули поріг денного ліміту → повідомлення
+   * власнику (owner) у Telegram. Задачу ставить тригер на llm_calls; кожен поріг — раз на день.
+   */
+  async function aiCostAlert(job: QueueJob): Promise<number> {
+    const threshold = Number(job.payload.threshold);
+    const spent = Number(job.payload.spent_usd);
+    const limit = Number(job.payload.limit_usd);
+    if (![50, 80, 100].includes(threshold) || !Number.isFinite(spent) || !Number.isFinite(limit))
+      return 0;
+    let sent = 0;
+    for (const rcp of await backend.ownerRecipients(job.householdId)) {
+      const session = await backend.session(rcp.userId);
+      const households = (await session.services.households.list()).filter(
+        (h) => h.deletedAt === null,
+      );
+      const household = households.find((h) => h.id === job.householdId);
+      if (!household) continue;
+      await telegram.sendMessage({
+        chat_id: rcp.chatId,
+        text: aiCostAlertText({
+          name: household.name,
+          threshold,
+          spentUsd: spent,
+          limitUsd: limit,
+        }),
+      });
+      sent += 1;
+    }
+    return sent;
+  }
+
   return {
     handle(job: QueueJob): Promise<number> {
       switch (job.kind) {
@@ -156,6 +189,8 @@ export function createPlanningJobs(deps: {
           return weeklyDigest(job);
         case 'monthly_digest':
           return monthlyDigest(job);
+        case 'ai_cost_alert':
+          return aiCostAlert(job);
       }
     },
   };

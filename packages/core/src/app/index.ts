@@ -23,6 +23,7 @@ export * from './summary.js';
 export * from './analytics.js';
 export * from './advisor.js';
 export * from './export.js';
+export * from './rate-limits.js';
 export {
   buildCategoryTree,
   categoryWithDescendants,

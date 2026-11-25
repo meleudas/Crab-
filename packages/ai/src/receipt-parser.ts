@@ -295,7 +295,7 @@ export async function parseReceiptWithAi(
         latencyMs: Math.max(0, Math.round(clock() - started)),
       });
       reason = 'unavailable';
-      if (kind === 'auth' || kind === 'bad_request') break;
+      break; // фаза 10: тимчасові збої повторює withRetry (у межах бюджету часу vision)
     }
   }
   return { ok: false, reason, calls };

@@ -9,7 +9,8 @@ import { receiptGroups, receiptSumOk } from './receipts.js';
 import { createMemoryAdvisor } from './memory-advisor.js';
 import { createMemoryAnalytics } from './memory-analytics.js';
 import { createMemoryPlanning } from './memory-planning.js';
-import { type InstantInput, now } from '../time/instant.js';
+import { type InstantInput, instantToISO, now } from '../time/instant.js';
+import { RATE_LIMITS, rateWindow } from './rate-limits.js';
 import type { LocalDate } from '../time/local-date.js';
 import type {
   Account,
@@ -135,6 +136,7 @@ export function createMemoryRepository(
   }
 
   const clock = seed.clock ?? now;
+  const rateHits = new Map<string, number>();
   const planning = createMemoryPlanning({
     userId,
     clock,
@@ -776,6 +778,21 @@ export function createMemoryRepository(
       household(hid);
       aiLimits.set(hid, limitUsd);
       return Promise.resolve();
+    },
+    consumeRateLimit(hid, bucket) {
+      household(hid);
+      const rule = RATE_LIMITS[bucket];
+      const nowMs = new Date(instantToISO(clock())).getTime();
+      const w = rateWindow(nowMs, rule.windowSec);
+      const key = `${hid}|${bucket}|${String(w.startMs)}`;
+      const hits = (rateHits.get(key) ?? 0) + 1;
+      rateHits.set(key, hits);
+      return Promise.resolve({
+        allowed: hits <= rule.limit,
+        hits,
+        limit: rule.limit,
+        retryAfterSec: w.retryAfterSec,
+      });
     },
     getTransfer: (tid) => Promise.resolve(transfers.find((t) => t.id === tid) ?? null),
     listTransfers(filter) {

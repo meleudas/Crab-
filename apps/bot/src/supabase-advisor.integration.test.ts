@@ -10,6 +10,7 @@ import { type FinanceServices, createFinanceServices } from '@crab/core';
 import { type CrabSupabaseClient, createSupabaseFinanceRepository } from '@crab/supabase';
 import { createClient } from '@supabase/supabase-js';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createLogger } from './observability.js';
 import { createAdvisorApi } from './advisor-api.js';
 
 const url = process.env.SUPABASE_URL;
@@ -64,7 +65,12 @@ describe.skipIf(!enabled)('Фаза 9: веб-порадник (інтеграц
 
   beforeAll(async () => {
     if (!url || !anonKey) throw new Error('env');
-    api = createAdvisorApi({ url, anonKey, provider, log: { error: () => undefined } });
+    api = createAdvisorApi({
+      url,
+      anonKey,
+      provider,
+      log: createLogger({ sink: () => undefined }),
+    });
     owner = await signedIn();
     member = await signedIn();
     stranger = await signedIn();

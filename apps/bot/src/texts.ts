@@ -6,6 +6,7 @@ import {
   type Money,
   formatMoney,
   parseMoney,
+  retryAfterText,
 } from '@crab/core';
 
 export const HELP = [
@@ -66,6 +67,38 @@ export const AI_CAPPED_VOICE =
 
 export const AI_CAPPED_PHOTO =
   '⏸ Денний ліміт витрат на AI для вашого household вичерпано — фото чеків запрацюють завтра (або owner підніме ліміт у web → Налаштування). Поки напишіть суму текстом: «продукти 1250 сільпо».';
+
+const usd = (v: number) => `$${v.toFixed(2)}`;
+
+/** Фаза 10 (рішення 67): алерт власнику про витрати на AI за день. */
+export function aiCostAlertText(a: {
+  name: string;
+  threshold: number;
+  spentUsd: number;
+  limitUsd: number;
+}): string {
+  if (a.threshold >= 100)
+    return [
+      `⛔ Денний ліміт AI household «${a.name}» вичерпано: ${usd(a.spentUsd)} з ${usd(a.limitUsd)}.`,
+      'До кінця дня (за часом household) голосові, фото чеків, порадник і AI-коментарі в дайджестах не працюють. Текстом записувати можна.',
+      'Підняти ліміт — web → Налаштування → AI-розпізнавання.',
+    ].join('\n');
+  return [
+    `💸 AI-витрати household «${a.name}» сьогодні: ${usd(a.spentUsd)} з ${usd(a.limitUsd)} денного ліміту (${String(a.threshold)}%).`,
+    'Ліміт змінює owner у web → Налаштування → AI-розпізнавання.',
+  ].join('\n');
+}
+
+/** Фаза 10: ліміт частоти household (рішення 64). */
+export function rateLimitedText(retryAfterSec: number): string {
+  return `⏳ Забагато повідомлень від вашого household за кілька хвилин. Я відповім знову за ${retryAfterText(retryAfterSec)} — нічого не загублено, просто повторіть.`;
+}
+
+export function aiRateLimitedText(retryAfterSec: number): string {
+  return `⏳ Забагато AI-запитів від вашого household за годину (голос, чеки, порадник). Спробуйте за ${retryAfterText(retryAfterSec)}. Текстом записувати можна й зараз: «кава 65».`;
+}
+
+export const AI_RATE_NOTE = 'ℹ️ Забагато AI-запитів за годину — розібрав за правилами, перевірте.';
 
 export const AI_CAPPED_NOTE = 'ℹ️ Денний ліміт AI вичерпано — розібрав за правилами, перевірте.';
 

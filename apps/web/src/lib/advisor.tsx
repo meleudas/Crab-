@@ -17,6 +17,14 @@ export class AdvisorUnavailableError extends Error {
   }
 }
 
+/** Фаза 10: ліміт частоти household (429 від Edge Function) — показуємо, коли можна знову. */
+export class AdvisorRateLimitedError extends Error {
+  constructor(readonly retryAfterSec: number) {
+    super(`advisor rate limited (${String(retryAfterSec)}s)`);
+    this.name = 'AdvisorRateLimitedError';
+  }
+}
+
 export function createSupabaseAdvisorClient(client: CrabSupabaseClient): AdvisorClient {
   return {
     async ask(householdId, question) {
@@ -28,6 +36,10 @@ export function createSupabaseAdvisorClient(client: CrabSupabaseClient): Advisor
       if (error || !data) {
         const ctx: unknown = (error as { context?: unknown } | null)?.context;
         const status = ctx instanceof Response ? ctx.status : null;
+        if (ctx instanceof Response && status === 429) {
+          const wait = Number(ctx.headers.get('retry-after'));
+          throw new AdvisorRateLimitedError(Number.isFinite(wait) && wait > 0 ? wait : 60);
+        }
         throw new AdvisorUnavailableError(status);
       }
       return data;

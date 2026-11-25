@@ -26,6 +26,8 @@ export interface JsonCompletionRequest {
   readonly schema: Readonly<Record<string, unknown>>;
   /** Зображення (фото чека, фаза 6) — тоді провайдер бере vision-модель. */
   readonly images?: readonly AiImage[];
+  /** Фаза 10: таймаут цієї спроби, мс (ставить обгортка повторів — у межах бюджету виклику). */
+  readonly timeoutMs?: number;
 }
 
 export interface AiImage {
@@ -51,6 +53,8 @@ export interface TranscriptionRequest {
   readonly prompt?: string;
   /** Тривалість (з Telegram) — для обліку вартості. */
   readonly durationSec?: number;
+  /** Фаза 10: таймаут цієї спроби, мс. */
+  readonly timeoutMs?: number;
 }
 
 export interface Transcription {
@@ -88,6 +92,8 @@ export interface ChatRequest {
   readonly tools?: readonly ChatTool[];
   /** Обмеження довжини відповіді (токени). */
   readonly maxTokens?: number;
+  /** Фаза 10: таймаут цієї спроби, мс. */
+  readonly timeoutMs?: number;
 }
 
 export interface ChatCompletion {
@@ -123,6 +129,8 @@ export class AiProviderError extends Error {
     readonly kind: AiErrorKind,
     message: string,
     readonly status?: number,
+    /** Фаза 10: скільки чекати перед повтором (заголовок Retry-After від OpenAI), мс. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'AiProviderError';

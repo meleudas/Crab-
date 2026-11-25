@@ -36,12 +36,24 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function errorFor(status: number, body: string): AiProviderError {
+/** Retry-After: секунди або `retry-after-ms` (OpenAI) → мс; невідомо — undefined. */
+export function retryAfterMs(headers: Headers): number | undefined {
+  const ms = Number(headers.get('retry-after-ms'));
+  if (Number.isFinite(ms) && ms > 0) return ms;
+  const sec = Number(headers.get('retry-after'));
+  if (Number.isFinite(sec) && sec > 0) return sec * 1000;
+  return undefined;
+}
+
+function errorFor(status: number, body: string, headers?: Headers): AiProviderError {
   const detail = body.slice(0, 200);
+  const after = headers ? retryAfterMs(headers) : undefined;
   if (status === 401 || status === 403)
     return new AiProviderError('auth', `OpenAI ${String(status)}`, status);
-  if (status === 429) return new AiProviderError('rate_limited', `OpenAI 429: ${detail}`, status);
-  if (status >= 500) return new AiProviderError('unavailable', `OpenAI ${String(status)}`, status);
+  if (status === 429)
+    return new AiProviderError('rate_limited', `OpenAI 429: ${detail}`, status, after);
+  if (status >= 500)
+    return new AiProviderError('unavailable', `OpenAI ${String(status)}`, status, after);
   return new AiProviderError('bad_request', `OpenAI ${String(status)}: ${detail}`, status);
 }
 
@@ -84,7 +96,7 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
       );
     }
     const text = await res.text();
-    if (!res.ok) throw errorFor(res.status, text);
+    if (!res.ok) throw errorFor(res.status, text, res.headers);
     try {
       return JSON.parse(text) as unknown;
     } catch {
@@ -127,7 +139,7 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
           },
         }),
         true,
-        images.length > 0 ? Math.max(timeoutMs, 45_000) : timeoutMs,
+        request.timeoutMs ?? (images.length > 0 ? Math.max(timeoutMs, 45_000) : timeoutMs),
       )) as {
         model?: string;
         choices?: { message?: { content?: string | null; refusal?: string | null } }[];
@@ -187,7 +199,7 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
             : {}),
         }),
         true,
-        Math.max(timeoutMs, 40_000),
+        request.timeoutMs ?? Math.max(timeoutMs, 25_000),
       )) as {
         model?: string;
         choices?: {
@@ -222,7 +234,9 @@ export function createOpenAiProvider(config: OpenAiConfig): AiProvider {
       form.append('response_format', 'json');
       if (request.language) form.append('language', request.language);
       if (request.prompt) form.append('prompt', request.prompt);
-      const data = (await post('/audio/transcriptions', form, false)) as { text?: string };
+      const data = (await post('/audio/transcriptions', form, false, request.timeoutMs)) as {
+        text?: string;
+      };
       return { text: (data.text ?? '').trim(), model: transcribeModel };
     },
   };
