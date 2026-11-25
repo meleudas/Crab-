@@ -178,7 +178,7 @@ export type Database = {
           model: string;
           prompt_version: string;
           purpose: string;
-          result: Json;
+          result: NonNullable<Json>;
           rules_version: string;
           user_id: string;
         };
@@ -192,7 +192,7 @@ export type Database = {
           model: string;
           prompt_version: string;
           purpose: string;
-          result: Json;
+          result: NonNullable<Json>;
           rules_version: string;
           user_id?: string;
         };
@@ -205,7 +205,7 @@ export type Database = {
           model?: string;
           prompt_version?: string;
           purpose?: string;
-          result?: Json;
+          result?: NonNullable<Json>;
           rules_version?: string;
           user_id?: string;
         };
@@ -2189,17 +2189,6 @@ export type Database = {
           isSetofReturn: false;
         };
       };
-      lookup_ai_parse_cache: {
-        Args: {
-          p_content_hash: string;
-          p_household_id: string;
-          p_model: string;
-          p_prompt_version: string;
-          p_purpose: string;
-          p_rules_version: string;
-        };
-        Returns: Json;
-      };
       list_goals: {
         Args: { p_household_id: string };
         Returns: {
@@ -2217,6 +2206,17 @@ export type Database = {
           target_minor: number;
           user_id: string;
         }[];
+      };
+      lookup_ai_parse_cache: {
+        Args: {
+          p_content_hash: string;
+          p_household_id: string;
+          p_model: string;
+          p_prompt_version: string;
+          p_purpose: string;
+          p_rules_version: string;
+        };
+        Returns: Json;
       };
       my_households: {
         Args: Record<PropertyKey, never>;
@@ -2413,6 +2413,7 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      skip_recurring_occurrence: { Args: { p_occurrence_id: string }; Returns: undefined };
       store_ai_parse_cache: {
         Args: {
           p_content_hash: string;
@@ -2426,7 +2427,6 @@ export type Database = {
         };
         Returns: undefined;
       };
-      skip_recurring_occurrence: { Args: { p_occurrence_id: string }; Returns: undefined };
       touch_merchant_rule: { Args: { p_rule_id: string }; Returns: undefined };
       undo_last_action: {
         Args: { p_household_id: string };
