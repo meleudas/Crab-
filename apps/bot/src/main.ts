@@ -1,32 +1,25 @@
-// Точка входу Telegram-бота: `pnpm --filter @crab/bot start` (див. docs/BOT.md).
-import { createBot } from './bot.js';
-import { createSupabaseBotBackend } from './supabase-backend.js';
+// Точка входу Telegram-бота для Node: `pnpm --filter @crab/bot start` (див. docs/BOT.md).
+// У проді бот працює як Supabase Edge Function (src/edge.ts); цей файл — локальна розробка
+// (polling) або власний сервер (BOT_MODE=webhook).
+import { botFromEnv, webhookOptionsFromEnv } from './config.js';
 import { runPolling, startWebhookServer } from './server.js';
-import { createTelegramApi } from './telegram.js';
 
-function env(name: string): string {
-  const value = process.env[name];
-  if (!value)
-    throw new Error(`Не задано змінну середовища ${name} (див. .env.example і docs/BOT.md)`);
-  return value;
-}
+const env = (name: string) => process.env[name];
 
 async function main() {
-  const telegram = createTelegramApi(env('TELEGRAM_BOT_TOKEN'));
-  const backend = createSupabaseBotBackend({
-    url: env('SUPABASE_URL'),
-    anonKey: env('SUPABASE_ANON_KEY'),
-    serviceRoleKey: env('SUPABASE_SERVICE_ROLE_KEY'),
-    jwtSecret: env('SUPABASE_JWT_SECRET'),
-  });
-  const bot = createBot({ telegram, backend });
+  const { bot, telegram } = botFromEnv(env);
+  console.log(
+    process.env.OPENAI_API_KEY
+      ? 'AI: OpenAI (розбір текстом і голосові)'
+      : 'AI: вимкнено (немає OPENAI_API_KEY) — лише правила, без голосових',
+  );
   const mode = process.env.BOT_MODE ?? 'polling';
   if (mode === 'webhook') {
-    const secret = env('TELEGRAM_WEBHOOK_SECRET');
+    const options = webhookOptionsFromEnv(env);
     const port = Number(process.env.PORT ?? '8787');
     const publicUrl = process.env.TELEGRAM_WEBHOOK_URL;
-    startWebhookServer(bot, { secret, port });
-    if (publicUrl) await telegram.setWebhook(publicUrl, secret);
+    startWebhookServer(bot, { ...options, port });
+    if (publicUrl) await telegram.setWebhook(publicUrl, options.secret);
     console.log(`Crab bot: webhook на :${String(port)}/telegram/webhook`);
     return;
   }

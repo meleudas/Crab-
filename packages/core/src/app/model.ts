@@ -9,7 +9,8 @@ export type HouseholdRole = 'owner' | 'member';
 export type AccountType = 'cash' | 'card' | 'bank' | 'savings' | 'debt';
 export type CategoryKind = 'expense' | 'income';
 export type TransactionType = 'expense' | 'income';
-export type TransactionSource = 'manual' | 'telegram_text' | 'receipt' | 'import';
+export type TransactionSource =
+  'manual' | 'telegram_text' | 'telegram_voice' | 'receipt' | 'import';
 
 export const ACCOUNT_TYPES: readonly AccountType[] = ['card', 'cash', 'bank', 'savings', 'debt'];
 
@@ -162,6 +163,22 @@ export interface MemberSettings {
   readonly role: HouseholdRole;
   readonly displayName: string;
   readonly defaultAccountId: string | null;
+  /** Надсилати мені в Telegram алерти бюджетів (фаза 5). */
+  readonly budgetAlerts: boolean;
+}
+
+/**
+ * Особисте правило категоризації (фаза 5): слово або merchant → категорія.
+ * Створюється, коли користувач виправляє категорію в картці бота.
+ */
+export interface CategoryRule {
+  readonly id: string;
+  readonly householdId: string;
+  /** Нормалізоване слово/фраза в нижньому регістрі. */
+  readonly pattern: string;
+  readonly categoryId: string;
+  readonly hits: number;
+  readonly updatedAt: string;
 }
 
 export interface TelegramLink {

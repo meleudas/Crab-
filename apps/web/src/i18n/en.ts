@@ -202,6 +202,17 @@ export const en: Record<MessageKey, string> = {
   'telegram.defaultAccountHint':
     'The bot records here when a message names no account. You can also change it with /account.',
   'telegram.firstAccount': 'Not set (first account)',
+  'telegram.budgetAlerts': 'Budget alerts in Telegram',
+  'telegram.budgetAlertsHint':
+    'The bot messages you when a category or total budget reaches its threshold or is exceeded (at most once a day per budget). Only expenses you can see count.',
+  'telegram.rules': 'My category rules',
+  'telegram.rulesHint':
+    'Created when you correct a category on a bot card. They apply only to you and take priority over AI.',
+  'telegram.rulesEmpty': 'No rules yet.',
+  'telegram.ruleUsed': 'used {count} time(s)',
+  'telegram.ruleDelete': 'Delete rule',
+  'tx.sourceTelegram': 'via Telegram',
+  'tx.sourceVoice': '🎙 by voice',
   'error.rate_conflict': 'Enter either the received amount or the rate, not both',
   'error.same_account': 'Choose two different accounts',
 };

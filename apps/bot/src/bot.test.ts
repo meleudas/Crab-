@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CHAT, NOW, createHarness, plain } from './harness.test-utils.js';
+import { CHAT, NOW, TG_USER, createHarness, plain } from './harness.test-utils.js';
 import { mintUserJwt } from './supabase-backend.js';
 import { createWebhookHandler } from './server.js';
 import { createServer } from 'node:http';
@@ -49,7 +49,7 @@ describe('введення витрат', () => {
       update_id: 999,
       callback_query: {
         id: 'x',
-        from: { id: 111111 },
+        from: { id: TG_USER },
         message: {
           message_id: saved?.messageId ?? 0,
           date: 0,
@@ -278,8 +278,8 @@ describe('команди', () => {
 });
 
 describe('інфраструктура', () => {
-  it('JWT сесії: HS256, role=authenticated, crab_channel=telegram', () => {
-    const jwt = mintUserJwt('u-1', 'secret', 300, 1_000);
+  it('JWT сесії: HS256, role=authenticated, crab_channel=telegram', async () => {
+    const jwt = await mintUserJwt('u-1', 'secret', 300, 1_000);
     const [header = '', payload = '', sig = ''] = jwt.split('.');
     expect(JSON.parse(Buffer.from(payload, 'base64url').toString())).toEqual({
       sub: 'u-1',

@@ -201,6 +201,17 @@ export const uk = {
   'telegram.defaultAccountHint':
     'Сюди бот записує, якщо рахунок не вказано в повідомленні. Так само можна змінити командою /account.',
   'telegram.firstAccount': 'Не вибрано (перший рахунок)',
+  'telegram.budgetAlerts': 'Алерти бюджетів у Telegram',
+  'telegram.budgetAlertsHint':
+    'Бот напише, коли бюджет категорії або загальний досягне порогу чи буде перевищений (не частіше разу на день на бюджет). Рахуються лише витрати, які бачите ви.',
+  'telegram.rules': 'Мої правила категорій',
+  'telegram.rulesHint':
+    'Зʼявляються, коли ви виправляєте категорію в картці бота. Діють лише для вас і мають пріоритет над AI.',
+  'telegram.rulesEmpty': 'Правил ще немає.',
+  'telegram.ruleUsed': 'спрацювало {count} раз(и)',
+  'telegram.ruleDelete': 'Видалити правило',
+  'tx.sourceTelegram': 'з Telegram',
+  'tx.sourceVoice': '🎙 голосом',
   'error.rate_conflict': 'Вкажіть або суму зарахування, або курс — не обидва',
   'error.same_account': 'Оберіть різні рахунки',
 } as const;

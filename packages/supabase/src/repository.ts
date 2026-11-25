@@ -3,6 +3,7 @@ import {
   type Budget,
   type BudgetState,
   type Category,
+  type CategoryRule,
   ConflictError,
   type CurrencyCode,
   type Database,
@@ -53,6 +54,24 @@ export function mapPostgrestError(error: PostgrestError): DomainError {
     default:
       return new DomainError('DB', `${code}: ${message}`);
   }
+}
+
+function toRule(r: {
+  id: string;
+  household_id: string;
+  pattern: string;
+  category_id: string;
+  hits: number;
+  updated_at: string;
+}): CategoryRule {
+  return {
+    id: r.id,
+    householdId: r.household_id,
+    pattern: r.pattern,
+    categoryId: r.category_id,
+    hits: r.hits,
+    updatedAt: r.updated_at,
+  };
 }
 
 /** SQL NULL для аргументу RPC: генератор типів не знає, що аргумент може бути null. */
@@ -311,7 +330,16 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
         displayName: row.display_name,
         // генератор типів вважає колонки RETURNS TABLE не-null; насправді може бути null
         defaultAccountId: row.default_account_id,
+        budgetAlerts: row.notify_budget_telegram,
       };
+    },
+    async setBudgetNotifications(householdId, enabled) {
+      check(
+        await client.rpc('set_budget_notifications', {
+          p_household_id: householdId,
+          p_enabled: enabled,
+        }),
+      );
     },
     async setDefaultAccount(householdId, accountId) {
       check(
@@ -459,6 +487,36 @@ export function createSupabaseFinanceRepository(client: CrabSupabaseClient): Fin
       return toCategory(
         unwrap(await client.from('categories').update(update).eq('id', id).select('*').single()),
       );
+    },
+
+    async listCategoryRules(householdId) {
+      const rows = unwrap(
+        await client
+          .from('merchant_rules')
+          .select('id, household_id, pattern, category_id, hits, updated_at')
+          .eq('household_id', householdId)
+          .order('updated_at', { ascending: false }),
+      );
+      return rows.map(toRule);
+    },
+    async learnCategoryRule(householdId, pattern, categoryId) {
+      return toRule(
+        unwrap(
+          await client
+            .rpc('learn_merchant_rule', {
+              p_household_id: householdId,
+              p_pattern: pattern,
+              p_category_id: categoryId,
+            })
+            .single(),
+        ),
+      );
+    },
+    async deleteCategoryRule(id) {
+      check(await client.from('merchant_rules').delete().eq('id', id));
+    },
+    async touchCategoryRule(id) {
+      check(await client.rpc('touch_merchant_rule', { p_rule_id: id }));
     },
 
     async getTransaction(id) {

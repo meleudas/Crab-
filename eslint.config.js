@@ -12,6 +12,8 @@ export default tseslint.config(
       '**/dist/**',
       '**/coverage/**',
       'supabase/.temp/**',
+      // Deno (Edge Functions): перевіряє `deno check` / `deno test` у CI
+      'supabase/functions/**',
       '**/*.types.ts',
     ],
   },

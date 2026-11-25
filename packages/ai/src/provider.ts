@@ -1,0 +1,87 @@
+/**
+ * AI gateway (SPEC §6.3): ядро й бот працюють лише з цим інтерфейсом, провайдер змінний.
+ * Реалізації: OpenAI (`openai.ts`) і тестовий двійник (`fake.ts`).
+ */
+
+export type AiPurpose = 'parse_entry' | 'transcribe';
+
+export interface AiUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+
+export interface JsonCompletionRequest {
+  readonly purpose: AiPurpose;
+  readonly system: string;
+  readonly user: string;
+  /** Назва і JSON Schema відповіді (structured output). */
+  readonly schemaName: string;
+  readonly schema: Readonly<Record<string, unknown>>;
+}
+
+export interface JsonCompletion {
+  /** Сирий текст відповіді моделі (JSON, який ще треба провалідувати). */
+  readonly content: string;
+  readonly model: string;
+  readonly usage: AiUsage;
+}
+
+export interface TranscriptionRequest {
+  readonly audio: Uint8Array;
+  readonly mimeType: string;
+  readonly fileName: string;
+  /** ISO-639-1, напр. 'uk'. */
+  readonly language?: string;
+  /** Підказка моделі: словник (назви рахунків, категорій). */
+  readonly prompt?: string;
+  /** Тривалість (з Telegram) — для обліку вартості. */
+  readonly durationSec?: number;
+}
+
+export interface Transcription {
+  readonly text: string;
+  readonly model: string;
+}
+
+export interface AiProvider {
+  /** Назва для журналу llm_calls: 'openai', 'fake', … */
+  readonly name: string;
+  completeJson(request: JsonCompletionRequest): Promise<JsonCompletion>;
+  transcribe(request: TranscriptionRequest): Promise<Transcription>;
+  /** Оцінка вартості виклику в USD (для llm_calls і ліміту витрат). */
+  estimateCostUsd(
+    model: string,
+    usage: Partial<AiUsage> & { readonly audioSeconds?: number },
+  ): number;
+}
+
+export type AiErrorKind = 'unavailable' | 'rate_limited' | 'bad_request' | 'auth' | 'timeout';
+
+/** Помилка провайдера: мережа, 5xx, 429, таймаут, невірний ключ. */
+export class AiProviderError extends Error {
+  constructor(
+    readonly kind: AiErrorKind,
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'AiProviderError';
+  }
+}
+
+export type AiCallStatus = 'ok' | 'invalid' | 'error';
+
+/** Запис для журналу llm_calls (SPEC M10: модель, токени, вартість, latency, версія промпту). */
+export interface AiCallRecord {
+  readonly purpose: AiPurpose;
+  readonly provider: string;
+  readonly model: string;
+  readonly promptVersion: string | null;
+  readonly status: AiCallStatus;
+  readonly error: string | null;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly audioSeconds: number | null;
+  readonly costUsd: number;
+  readonly latencyMs: number;
+}

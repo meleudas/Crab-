@@ -1,4 +1,12 @@
 import {
+  type AiEntryResult,
+  type AiProvider,
+  MAX_VOICE_SECONDS,
+  parseEntryWithAi,
+  transcribeVoice,
+  voicePrompt,
+} from '@crab/ai';
+import {
   type Account,
   type Category,
   type CurrencyCode,
@@ -18,15 +26,23 @@ import {
   householdMonthOf,
   invertRate,
   localDateOf,
+  monthStartOf,
   now,
   parseAmountText,
   parseEntryText,
   rateUnit,
   relativeDayOffset,
+  ruleSubject,
   today as todayIn,
 } from '@crab/core';
 import type { BotBackend, BotSession } from './backend.js';
-import type { Draft, DraftPayload } from './drafts.js';
+import type { Draft, DraftAi, DraftPayload } from './drafts.js';
+import {
+  type BudgetNotifier,
+  alertLines,
+  budgetAlertText,
+  createBudgetNotifier,
+} from './notifier.js';
 import type {
   InlineButton,
   InlineKeyboard,
@@ -44,7 +60,14 @@ export interface BotDeps {
   readonly logger?: { error(message: string, error: unknown): void };
   /** Годинник для «сьогодні» (тести). */
   readonly clock?: () => InstantInput;
+  /** AI-провайдер (OpenAI); null — лише правила, голосові недоступні. */
+  readonly ai?: AiProvider | null;
+  /** Алерти бюджетів; за замовчуванням — поверх того ж backend і telegram. */
+  readonly notifier?: BudgetNotifier;
 }
+
+/** Ліміт розміру голосового (Telegram віддає ботам файли до 20 МБ; нам вистачить 2 МБ ≈ 2 хв). */
+const MAX_VOICE_BYTES = 2_000_000;
 
 /** Контекст одного апдейту від привʼязаного користувача. */
 interface Ctx {
@@ -69,11 +92,20 @@ const RATE_RE = /^\d+(?:[.,]\d{1,10})?$/;
 
 export function createBot(deps: BotDeps) {
   const { telegram, backend } = deps;
+  const ai = deps.ai ?? null;
   const log = deps.logger ?? {
     error: (m: string, e: unknown) => {
       console.error(m, e);
     },
   };
+  const notifier =
+    deps.notifier ??
+    createBudgetNotifier({
+      backend,
+      telegram,
+      logger: log,
+      ...(deps.clock ? { clock: deps.clock } : {}),
+    });
 
   async function send(chatId: number, text: string, keyboard?: InlineKeyboard) {
     return telegram.sendMessage({
@@ -135,10 +167,19 @@ export function createBot(deps: BotDeps) {
   }
 
   async function onMessage(message: TgMessage): Promise<void> {
-    const text = message.text?.trim();
     const from = message.from;
-    if (!text || !from || message.chat.type !== 'private') return;
+    if (!from || message.chat.type !== 'private') return;
     const chatId = message.chat.id;
+    const voice = message.voice ?? message.audio;
+    if (voice || message.photo) {
+      const ctx = await contextFor(from, chatId);
+      if (ctx === 'unlinked') return reply(chatId, T.NOT_LINKED);
+      if (ctx === 'no_household') return reply(chatId, T.NO_HOUSEHOLD);
+      if (voice) return onVoice(ctx, voice, message);
+      return reply(chatId, T.PHOTO_LATER);
+    }
+    const text = message.text?.trim();
+    if (!text) return;
 
     const [command = '', ...args] = text.startsWith('/') ? text.split(/\s+/) : [];
     const cmd = command.replace(/@.*$/, '').toLowerCase();
@@ -175,7 +216,10 @@ export function createBot(deps: BotDeps) {
         return cmdHousehold(ctx);
       case '/cancel': {
         const cancelled = await ctx.session.drafts.cancelPending(chatId);
-        for (const d of cancelled) await closeCard(d, '❌ Скасовано.');
+        for (const d of cancelled) {
+          await resolveCalls(ctx, d, false);
+          await closeCard(d, '❌ Скасовано.');
+        }
         return reply(
           chatId,
           cancelled.length > 0 ? 'Чернетку скасовано.' : 'Немає незбережених чернеток.',
@@ -195,24 +239,65 @@ export function createBot(deps: BotDeps) {
       await showCard(ctx, await ctx.session.drafts.update(waiting.id, { awaiting: null }));
     }
 
+    await entryDraft(ctx, text, new Date(message.date * 1000).toISOString(), {});
+  }
+
+  /**
+   * Текст (або розпізнаний голос) → картка-чернетка. AI лише пропонує: зберігає тільки кнопка
+   * «✅ Зберегти» (рішення фази 5 — автозбереження немає).
+   */
+  async function entryDraft(
+    ctx: Ctx,
+    text: string,
+    occurredAt: string,
+    opts: { transcript?: string; callIds?: readonly string[]; messageId?: number },
+  ): Promise<void> {
     const accounts = await ctx.accounts();
-    const parsed = parseEntryText(text, {
-      accounts,
-      categories: await ctx.categories(),
-      today: ctx.today,
-    });
-    if (parsed.kind === 'error') {
-      return reply(ctx.chatId, parsed.reason === 'no_amount' ? T.NO_AMOUNT : T.BAD_AMOUNT);
-    }
-    if (accounts.length === 0)
-      return reply(ctx.chatId, 'Спершу додайте рахунок у web-застосунку Crab.');
-    const settings = await ctx.services.households.settings(ctx.household.id);
-    const payload = payloadFrom(
-      parsed,
-      accounts,
-      settings.defaultAccountId,
-      new Date(message.date * 1000).toISOString(),
+    const categories = await ctx.categories();
+    const rules = await ctx.services.categories.rules(ctx.household.id);
+    if (ai)
+      await telegram
+        .sendChatAction({ chat_id: ctx.chatId, action: 'typing' })
+        .catch(() => undefined);
+    const result = await parseEntryWithAi(
+      text,
+      {
+        accounts,
+        categories,
+        today: ctx.today,
+        baseCurrency: ctx.household.settings.baseCurrency,
+        rules,
+      },
+      { provider: ai },
     );
+    const parseIds =
+      result.calls.length > 0
+        ? await ctx.session.llmCalls.record(ctx.household.id, result.calls)
+        : [];
+    const callIds = [...(opts.callIds ?? []), ...parseIds];
+    const parsed = result.entry;
+    const fail = async (msg: string) => {
+      if (callIds.length > 0)
+        await ctx.session.llmCalls.resolve(callIds, { accepted: false, corrected: false });
+      if (opts.messageId !== undefined) {
+        await telegram.editMessageText({
+          chat_id: ctx.chatId,
+          message_id: opts.messageId,
+          text: opts.transcript ? `🎙 «${opts.transcript}»\n\n${msg}` : msg,
+          reply_markup: { inline_keyboard: [] },
+        });
+        return;
+      }
+      await reply(ctx.chatId, msg);
+    };
+    if (parsed.kind === 'error')
+      return fail(parsed.reason === 'no_amount' ? T.NO_AMOUNT : T.BAD_AMOUNT);
+    if (accounts.length === 0) return fail('Спершу додайте рахунок у web-застосунку Crab.');
+    const settings = await ctx.services.households.settings(ctx.household.id);
+    const payload: DraftPayload = {
+      ...payloadFrom(parsed, accounts, settings.defaultAccountId, occurredAt),
+      ai: draftAi(result, parsed, callIds, opts.transcript ?? null),
+    };
     const draft = await ctx.session.drafts.create({
       householdId: ctx.household.id,
       chatId: ctx.chatId,
@@ -220,8 +305,85 @@ export function createBot(deps: BotDeps) {
       payload,
     });
     const card = await renderCard(ctx, draft);
+    if (opts.messageId !== undefined) {
+      await telegram.editMessageText({
+        chat_id: ctx.chatId,
+        message_id: opts.messageId,
+        text: card.text,
+        reply_markup: card.keyboard,
+      });
+      await ctx.session.drafts.update(draft.id, { messageId: opts.messageId });
+      return;
+    }
     const sent = await send(ctx.chatId, card.text, card.keyboard);
     await ctx.session.drafts.update(draft.id, { messageId: sent.message_id });
+  }
+
+  function draftAi(
+    r: AiEntryResult,
+    parsed: Exclude<AiEntryResult['entry'], { kind: 'error' }>,
+    callIds: readonly string[],
+    transcript: string | null,
+  ): DraftAi {
+    return {
+      parser: r.parser,
+      confidence: r.confidence,
+      merchant: r.merchant,
+      suggestedCategoryId: parsed.kind === 'transaction' ? parsed.categoryId : null,
+      categorySource: r.categorySource,
+      ruleId: r.ruleId,
+      review: [...r.review],
+      fallback: r.fallback,
+      transcript,
+      callIds: [...callIds],
+      edited: false,
+    };
+  }
+
+  // ---------------------------------------------------------------- голос → текст → чернетка
+  async function onVoice(
+    ctx: Ctx,
+    voice: NonNullable<TgMessage['voice']>,
+    message: TgMessage,
+  ): Promise<void> {
+    if (!ai) return reply(ctx.chatId, T.VOICE_NO_AI);
+    if (voice.duration > MAX_VOICE_SECONDS || (voice.file_size ?? 0) > MAX_VOICE_BYTES)
+      return reply(ctx.chatId, T.VOICE_TOO_LONG);
+    // «прийняв» одразу (SPEC: < 1,5 с), картка прийде редагуванням цього повідомлення
+    const placeholder = await send(ctx.chatId, '🎙 Слухаю…');
+    const edit = (text: string) =>
+      telegram.editMessageText({
+        chat_id: ctx.chatId,
+        message_id: placeholder.message_id,
+        text,
+        reply_markup: { inline_keyboard: [] },
+      });
+    let audio: Uint8Array;
+    try {
+      const file = await telegram.getFile(voice.file_id);
+      audio = await telegram.downloadFile(file.file_path, MAX_VOICE_BYTES);
+    } catch (error) {
+      log.error('voice download failed', error);
+      await edit(T.VOICE_FAILED);
+      return;
+    }
+    const result = await transcribeVoice(ai, {
+      audio,
+      mimeType: voice.mime_type ?? 'audio/ogg',
+      durationSec: voice.duration,
+      prompt: voicePrompt(await ctx.accounts(), await ctx.categories()),
+    });
+    const [callId = ''] = await ctx.session.llmCalls.record(ctx.household.id, [result.call]);
+    if (!result.ok) {
+      await ctx.session.llmCalls.resolve([callId], { accepted: false, corrected: false });
+      await edit(result.reason === 'empty' ? T.VOICE_EMPTY : T.VOICE_FAILED);
+      return;
+    }
+    await entryDraft(ctx, result.text, new Date(message.date * 1000).toISOString(), {
+      transcript: result.text,
+      callIds: [callId],
+      messageId: placeholder.message_id,
+    });
   }
 
   function payloadFrom(
@@ -305,6 +467,15 @@ export function createBot(deps: BotDeps) {
     const amount = p.amount ? T.amountText(p.amount, cur) : '—';
     const date = p.localDate ?? localDateOf(p.occurredAt, ctx.household.settings.timeZone);
     const lines: string[] = [];
+    const meta = p.ai;
+    if (meta?.transcript) lines.push(`🎙 «${meta.transcript}»`);
+    if (meta?.parser === 'ai')
+      lines.push(
+        `✨ Розпізнано AI${meta.confidence !== null ? ` · впевненість ${String(Math.round(meta.confidence * 100))}%` : ''}`,
+      );
+    else if (meta?.fallback === 'provider_error' || meta?.fallback === 'invalid_output')
+      lines.push('ℹ️ AI зараз недоступний — розібрав за правилами, перевірте.');
+    if (lines.length > 0) lines.push('');
     if (d.kind === 'transfer') {
       lines.push(`🔁 Переказ · ${amount}`);
       lines.push(`З рахунку: ${T.accountLabel(accounts.find((a) => a.id === p.fromAccountId))}`);
@@ -321,7 +492,16 @@ export function createBot(deps: BotDeps) {
       lines.push(`Рахунок: ${T.accountLabel(accounts.find((a) => a.id === p.accountId))}`);
     }
     lines.push(`Дата: ${T.dateText(date, ctx.today)}`);
+    if (meta?.merchant) lines.push(`Місце: ${meta.merchant}`);
     if (p.note) lines.push(`Нотатка: ${p.note}`);
+    if (
+      meta?.categorySource === 'rule' &&
+      d.kind === 'transaction' &&
+      p.categoryId === meta.suggestedCategoryId
+    )
+      lines.push('🧠 Категорія з вашого правила');
+    if (meta && !meta.edited && meta.review.includes('amount')) lines.push('⚠️ Перевірте суму');
+    if (meta && !meta.edited && meta.review.includes('date')) lines.push('⚠️ Перевірте дату');
     if (p.fxRate) {
       const base = ctx.household.settings.baseCurrency;
       const to =
@@ -482,6 +662,7 @@ export function createBot(deps: BotDeps) {
       case null:
         return false;
     }
+    if (p.ai) p.ai = { ...p.ai, edited: true };
     const updated = await ctx.session.drafts.update(d.id, { payload: p, awaiting: null });
     await showCard(ctx, updated);
     return true;
@@ -547,8 +728,13 @@ export function createBot(deps: BotDeps) {
       return d.status === 'saved' ? 'Вже збережено.' : 'Чернетку скасовано.';
     const p = { ...d.payload };
     const update = async (patch: Partial<DraftPayload>, view: 'main' | 'edit' = 'main') => {
+      const changed = Object.keys(patch).length > 0;
       const next = await ctx.session.drafts.update(d.id, {
-        payload: { ...p, ...patch },
+        payload: {
+          ...p,
+          ...patch,
+          ...(changed && p.ai ? { ai: { ...p.ai, edited: true } } : {}),
+        },
         awaiting: null,
       });
       await showCard(ctx, next, view);
@@ -577,6 +763,7 @@ export function createBot(deps: BotDeps) {
         return undefined;
       case 'x': {
         await ctx.session.drafts.update(d.id, { status: 'cancelled', awaiting: null });
+        await resolveCalls(ctx, d, false);
         await closeCard(
           d,
           `${(await cardLines(ctx, d)).join('\n')}\n\n❌ Скасовано, нічого не збережено.`,
@@ -691,7 +878,7 @@ export function createBot(deps: BotDeps) {
       householdId: d.householdId,
       amount: p.amount ?? '',
       note: p.note,
-      source: 'telegram_text' as const,
+      source: p.ai?.transcript ? ('telegram_voice' as const) : ('telegram_text' as const),
       rawInput: p.raw,
       idempotencyKey: `tg:draft:${d.id}`,
       ...when,
@@ -706,6 +893,7 @@ export function createBot(deps: BotDeps) {
           accountId: p.accountId ?? '',
           type: p.type,
           categoryId: p.categoryId,
+          merchant: p.ai?.merchant ?? null,
         });
         resultId = tx.id;
         if (tx.type === 'expense')
@@ -741,17 +929,61 @@ export function createBot(deps: BotDeps) {
       awaiting: null,
       resultId,
     });
-    const lines = await cardLines(ctx, saved);
+    const learned = await learn(ctx, saved).catch((error: unknown) => {
+      log.error('learn rule failed', error);
+      return null;
+    });
+    await resolveCalls(ctx, saved, true);
+    const lines = (await cardLines(ctx, saved)).filter((l) => !l.startsWith('⚠️ Перевірте'));
     await closeCard(
       saved,
       [
         `✅ Збережено`,
         ...lines,
+        ...(learned ? ['', learned] : []),
         ...(budgetNote ? ['', budgetNote] : []),
         '',
         '/undo — скасувати',
       ].join('\n'),
     );
+    // алерти для інших учасників (і для web-витрат, якщо cron ще не спрацював)
+    await notifier.drain().catch((error: unknown) => {
+      log.error('budget notifier failed', error);
+    });
+  }
+
+  /** Виправив категорію → особисте правило «слово → категорія» (рішення фази 5). */
+  async function learn(ctx: Ctx, d: Draft): Promise<string | null> {
+    const meta = d.payload.ai;
+    if (d.kind !== 'transaction' || !meta) return null;
+    const chosen = d.payload.categoryId;
+    if (chosen === meta.suggestedCategoryId) {
+      if (meta.ruleId && chosen) await ctx.services.categories.touchRule(meta.ruleId);
+      return null;
+    }
+    if (!chosen) return null;
+    const subject = ruleSubject({
+      merchant: meta.merchant,
+      note: d.payload.note,
+      raw: d.payload.raw,
+    });
+    if (!subject) return null;
+    const rule = await ctx.services.categories.learnRule(ctx.household.id, subject, chosen);
+    const categories = await ctx.categories();
+    return `🧠 Запамʼятав: «${rule.pattern}» → ${T.categoryLabel(
+      categories.find((c) => c.id === chosen),
+      categories,
+    )}. Наступного разу запропоную її.`;
+  }
+
+  async function resolveCalls(ctx: Ctx, d: Draft, accepted: boolean): Promise<void> {
+    const meta = d.payload.ai;
+    if (!meta || meta.callIds.length === 0) return;
+    await ctx.session.llmCalls
+      .resolve(meta.callIds, { accepted, corrected: meta.edited })
+      .catch((error: unknown) => {
+        log.error('llm_calls update failed', error);
+      });
   }
 
   async function budgetWarning(
@@ -773,16 +1005,21 @@ export function createBot(deps: BotDeps) {
           (l.budget.categoryId === categoryId || l.budget.categoryId === parentId),
       ),
       ...(overview.total ? [overview.total] : []),
-    ].filter((l) => l.status !== 'ok');
-    if (lines.length === 0) return null;
-    return lines
-      .map((l) => {
-        const name = l.category ? `«${l.category.name}»` : 'загальний';
-        return l.status === 'exceeded'
-          ? `🚨 Бюджет ${name} перевищено: ${T.money(l.spent)} з ${T.money(l.limit)}.`
-          : `⚠️ Бюджет ${name}: використано ${String(Math.round(l.usedPct))}% (${T.money(l.spent)} з ${T.money(l.limit)}).`;
-      })
-      .join('\n');
+    ];
+    const hot = alertLines(lines);
+    if (hot.length === 0) return null;
+    // показали в картці → позначаємо алерт надісланим, щоб push не продублював
+    for (const l of hot) {
+      await ctx.session.alerts
+        .claim({
+          budgetId: l.budget.id,
+          month: monthStartOf(monthKey),
+          level: l.status === 'exceeded' ? 'exceeded' : 'warning',
+          localDate: ctx.today,
+        })
+        .catch(() => false);
+    }
+    return hot.map(budgetAlertText).join('\n');
   }
 
   // ---------------------------------------------------------------- команди
@@ -964,7 +1201,7 @@ export function createBot(deps: BotDeps) {
     return 'Перемкнуто';
   }
 
-  return { handleUpdate };
+  return { handleUpdate, notifier };
 }
 
 export type Bot = ReturnType<typeof createBot>;

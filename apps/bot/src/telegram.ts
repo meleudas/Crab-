@@ -17,6 +17,19 @@ export interface TgMessage {
   readonly chat: TgChat;
   readonly from?: TgUser;
   readonly text?: string;
+  /** Голосове повідомлення (OGG/Opus). */
+  readonly voice?: TgVoice;
+  /** Аудіо-файл (теж розпізнаємо як голос). */
+  readonly audio?: TgVoice;
+  readonly photo?: readonly { readonly file_id: string }[];
+  readonly caption?: string;
+}
+
+export interface TgVoice {
+  readonly file_id: string;
+  readonly duration: number;
+  readonly mime_type?: string;
+  readonly file_size?: number;
 }
 
 export interface TgCallbackQuery {
@@ -55,6 +68,11 @@ export interface TelegramApi {
   sendMessage(params: SendMessageParams): Promise<{ message_id: number }>;
   editMessageText(params: EditMessageParams): Promise<void>;
   answerCallbackQuery(params: { callback_query_id: string; text?: string }): Promise<void>;
+  /** «друкує…» — поки працює AI. */
+  sendChatAction(params: { chat_id: number; action: 'typing' }): Promise<void>;
+  /** Шлях файлу на серверах Telegram (для голосових). */
+  getFile(fileId: string): Promise<{ file_path: string; file_size?: number }>;
+  downloadFile(filePath: string, maxBytes: number): Promise<Uint8Array>;
 }
 
 export class TelegramApiError extends Error {
@@ -101,6 +119,18 @@ export function createTelegramApi(
     async answerCallbackQuery(p) {
       await call('answerCallbackQuery', p);
     },
+    async sendChatAction(p) {
+      await call('sendChatAction', p);
+    },
+    getFile: (fileId) =>
+      call<{ file_path: string; file_size?: number }>('getFile', { file_id: fileId }),
+    async downloadFile(filePath, maxBytes) {
+      const res = await fetchImpl(`https://api.telegram.org/file/bot${token}/${filePath}`);
+      if (!res.ok) throw new TelegramApiError('downloadFile', `HTTP ${String(res.status)}`);
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.byteLength > maxBytes) throw new TelegramApiError('downloadFile', 'file too large');
+      return buf;
+    },
     getUpdates: (offset, timeoutSec) =>
       call<TgUpdate[]>('getUpdates', {
         offset,
@@ -131,6 +161,9 @@ export interface FakeMessage {
 
 export function createFakeTelegram(): TelegramApi & {
   readonly messages: FakeMessage[];
+  /** Файли «на серверах Telegram»: file_id → байти. */
+  readonly files: Map<string, Uint8Array>;
+  readonly actions: { chatId: number; action: string }[];
   readonly answers: { id: string; text: string | undefined }[];
   readonly log: {
     kind: 'send' | 'edit';
@@ -151,8 +184,12 @@ export function createFakeTelegram(): TelegramApi & {
     keyboard: InlineKeyboard | undefined;
   }[] = [];
   let seq = 1000;
+  const files = new Map<string, Uint8Array>();
+  const actions: { chatId: number; action: string }[] = [];
   return {
     messages,
+    files,
+    actions,
     answers,
     log,
     last: (chatId) => messages.filter((m) => m.chatId === chatId).at(-1),
@@ -191,6 +228,23 @@ export function createFakeTelegram(): TelegramApi & {
     answerCallbackQuery(p) {
       answers.push({ id: p.callback_query_id, text: p.text });
       return Promise.resolve();
+    },
+    sendChatAction(p) {
+      actions.push({ chatId: p.chat_id, action: p.action });
+      return Promise.resolve();
+    },
+    getFile(fileId) {
+      const f = files.get(fileId);
+      if (!f) return Promise.reject(new TelegramApiError('getFile', 'file not found'));
+      return Promise.resolve({ file_path: `voice/${fileId}.oga`, file_size: f.byteLength });
+    },
+    downloadFile(filePath, maxBytes) {
+      const id = /^voice\/(.+)\.oga$/.exec(filePath)?.[1] ?? '';
+      const f = files.get(id);
+      if (!f) return Promise.reject(new TelegramApiError('downloadFile', 'not found'));
+      if (f.byteLength > maxBytes)
+        return Promise.reject(new TelegramApiError('downloadFile', 'file too large'));
+      return Promise.resolve(f);
     },
   };
 }

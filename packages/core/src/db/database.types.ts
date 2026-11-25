@@ -176,6 +176,55 @@ export type Database = {
           },
         ];
       };
+      budget_alerts: {
+        Row: {
+          budget_id: string;
+          created_at: string;
+          household_id: string;
+          id: number;
+          level: string;
+          local_date: string;
+          month: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          budget_id: string;
+          created_at?: string;
+          household_id: string;
+          id?: never;
+          level: string;
+          local_date: string;
+          month: string;
+          user_id?: string;
+        };
+        Update: {
+          budget_id?: string;
+          created_at?: string;
+          household_id?: string;
+          id?: never;
+          level?: string;
+          local_date?: string;
+          month?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'budget_alerts_household_id_budget_id_fkey';
+            columns: ['household_id', 'budget_id'];
+            isOneToOne: false;
+            referencedRelation: 'budgets';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'budget_alerts_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       budget_limits: {
         Row: {
           amount_minor: number;
@@ -506,6 +555,141 @@ export type Database = {
           },
         ];
       };
+      llm_calls: {
+        Row: {
+          accepted: boolean | null;
+          audio_seconds: number | null;
+          corrected: boolean | null;
+          cost_usd: number;
+          created_at: string;
+          error: string | null;
+          household_id: string;
+          id: number;
+          input_tokens: number | null;
+          latency_ms: number;
+          model: string;
+          output_tokens: number | null;
+          prompt_version: string | null;
+          provider: string;
+          purpose: string;
+          status: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          accepted?: boolean | null;
+          audio_seconds?: number | null;
+          corrected?: boolean | null;
+          cost_usd?: number;
+          created_at?: string;
+          error?: string | null;
+          household_id: string;
+          id?: never;
+          input_tokens?: number | null;
+          latency_ms: number;
+          model: string;
+          output_tokens?: number | null;
+          prompt_version?: string | null;
+          provider: string;
+          purpose: string;
+          status: string;
+          user_id?: string;
+        };
+        Update: {
+          accepted?: boolean | null;
+          audio_seconds?: number | null;
+          corrected?: boolean | null;
+          cost_usd?: number;
+          created_at?: string;
+          error?: string | null;
+          household_id?: string;
+          id?: never;
+          input_tokens?: number | null;
+          latency_ms?: number;
+          model?: string;
+          output_tokens?: number | null;
+          prompt_version?: string | null;
+          provider?: string;
+          purpose?: string;
+          status?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'llm_calls_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'llm_calls_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
+      merchant_rules: {
+        Row: {
+          category_id: string;
+          created_at: string;
+          hits: number;
+          household_id: string;
+          id: string;
+          pattern: string;
+          source: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          category_id: string;
+          created_at?: string;
+          hits?: number;
+          household_id: string;
+          id?: string;
+          pattern: string;
+          source?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          category_id?: string;
+          created_at?: string;
+          hits?: number;
+          household_id?: string;
+          id?: string;
+          pattern?: string;
+          source?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'merchant_rules_household_id_category_id_fkey';
+            columns: ['household_id', 'category_id'];
+            isOneToOne: false;
+            referencedRelation: 'categories';
+            referencedColumns: ['household_id', 'id'];
+          },
+          {
+            foreignKeyName: 'merchant_rules_household_id_fkey';
+            columns: ['household_id'];
+            isOneToOne: false;
+            referencedRelation: 'households';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'merchant_rules_household_id_user_id_fkey';
+            columns: ['household_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['household_id', 'user_id'];
+          },
+        ];
+      };
       profiles: {
         Row: {
           created_at: string;
@@ -513,6 +697,7 @@ export type Database = {
           display_name: string;
           household_id: string;
           id: string;
+          notify_budget_telegram: boolean;
           role: Database['public']['Enums']['household_role'];
           updated_at: string;
           user_id: string;
@@ -524,6 +709,7 @@ export type Database = {
           display_name: string;
           household_id: string;
           id?: string;
+          notify_budget_telegram?: boolean;
           role?: Database['public']['Enums']['household_role'];
           updated_at?: string;
           user_id: string;
@@ -534,6 +720,7 @@ export type Database = {
           display_name?: string;
           household_id?: string;
           id?: string;
+          notify_budget_telegram?: boolean;
           role?: Database['public']['Enums']['household_role'];
           updated_at?: string;
           user_id?: string;
@@ -893,7 +1080,24 @@ export type Database = {
           fx_rate_source: Database['public']['Enums']['fx_rate_source'];
         }[];
       };
+      bot_budget_recipients: {
+        Args: { p_household_id: string };
+        Returns: {
+          telegram_user_id: number;
+          user_id: string;
+        }[];
+      };
+      bot_claim_jobs: {
+        Args: { p_kind: string; p_limit?: number };
+        Returns: {
+          attempts: number;
+          household_id: string;
+          id: number;
+          payload: Json;
+        }[];
+      };
       bot_claim_update: { Args: { p_update_id: number }; Returns: boolean };
+      bot_finish_job: { Args: { p_error?: string; p_job_id: number }; Returns: undefined };
       bot_release_update: { Args: { p_update_id: number }; Returns: undefined };
       bot_resolve_telegram_user: { Args: { p_telegram_user_id: number }; Returns: string };
       budget_status: {
@@ -909,6 +1113,10 @@ export type Database = {
           used_pct: number;
           warn_pct: number;
         }[];
+      };
+      claim_budget_alert: {
+        Args: { p_budget_id: string; p_level: string; p_local_date: string; p_month: string };
+        Returns: boolean;
       };
       consume_telegram_link_token: {
         Args: { p_telegram_user_id: number; p_telegram_username?: string; p_token: string };
@@ -1097,6 +1305,26 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      learn_merchant_rule: {
+        Args: { p_category_id: string; p_household_id: string; p_pattern: string };
+        Returns: {
+          category_id: string;
+          created_at: string;
+          hits: number;
+          household_id: string;
+          id: string;
+          pattern: string;
+          source: string;
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'merchant_rules';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       my_households: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -1116,6 +1344,7 @@ export type Database = {
         Returns: {
           default_account_id: string;
           display_name: string;
+          notify_budget_telegram: boolean;
           role: Database['public']['Enums']['household_role'];
         }[];
       };
@@ -1151,11 +1380,16 @@ export type Database = {
           warn_pct: number;
         }[];
       };
+      set_budget_notifications: {
+        Args: { p_enabled: boolean; p_household_id: string };
+        Returns: undefined;
+      };
       set_current_household: { Args: { p_household_id: string }; Returns: undefined };
       set_default_account: {
         Args: { p_account_id: string; p_household_id: string };
         Returns: undefined;
       };
+      touch_merchant_rule: { Args: { p_rule_id: string }; Returns: undefined };
       undo_last_action: {
         Args: { p_household_id: string };
         Returns: {
@@ -1331,7 +1565,7 @@ export type Database = {
       fx_rate_source: 'nbu' | 'manual';
       household_role: 'owner' | 'member';
       telegram_link_status: 'active' | 'revoked';
-      transaction_source: 'manual' | 'telegram_text' | 'receipt' | 'import';
+      transaction_source: 'manual' | 'telegram_text' | 'receipt' | 'import' | 'telegram_voice';
       transaction_type: 'expense' | 'income';
     };
     CompositeTypes: {
@@ -1450,7 +1684,7 @@ export const Constants = {
       fx_rate_source: ['nbu', 'manual'],
       household_role: ['owner', 'member'],
       telegram_link_status: ['active', 'revoked'],
-      transaction_source: ['manual', 'telegram_text', 'receipt', 'import'],
+      transaction_source: ['manual', 'telegram_text', 'receipt', 'import', 'telegram_voice'],
       transaction_type: ['expense', 'income'],
     },
   },

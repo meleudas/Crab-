@@ -83,11 +83,23 @@ const AMOUNT_RE = new RegExp(
   `^(\\+)?(${CURRENCY_ALT})?(\\d[\\d.,']*?)(к|k|тис\\.?)?(${CURRENCY_ALT})?[.,!;:]?$`,
   'u',
 );
-const THOUSANDS_WORDS = new Set(['к', 'k', 'тис', 'тис.', 'тисяч', 'тисячі']);
+const THOUSANDS_WORDS = new Set([
+  'к',
+  'k',
+  'тис',
+  'тис.',
+  'тисяч',
+  'тисячі',
+  'тыс',
+  'тыс.',
+  'тысяч',
+]);
 const DATE_RE = /^(\d{1,2})[./](\d{1,2})(?:[./](\d{2}|\d{4}))?$/;
 
 const TRANSFER_VERBS =
-  /^(переказ|переказав|переказала|переказати|перекинув|перекинула|перекинути|переклав|переклала|transfer)$/;
+  /^(переказ|переказав|переказала|переказати|перекинув|перекинула|перекинути|переклав|переклала|зняв|зняла|зняти|поповнив|поповнила|поповнити|поповнення|відклав|відклала|transfer)$/;
+/** «поповнив накопичувальний з привату»: рахунок одразу після дієслова — куди. */
+const TOPUP_VERBS = /^(поповнив|поповнила|поповнити|поповнення|відклав|відклала)$/;
 const INCOME_WORDS = new Set([
   'отримав',
   'отримала',
@@ -129,7 +141,7 @@ export function parseAmountText(
   currency: CurrencyCode = 'UAH',
 ): ParsedAmount | null {
   const s = input.trim().toLowerCase().replace(/\s+/g, ' ');
-  const k = /^(\d+(?:[.,]\d{1,3})?)\s?(к|k|тис\.?|тисяч|тисячі)$/u.exec(s);
+  const k = /^(\d+(?:[.,]\d{1,3})?)\s?(к|k|тис\.?|тисяч|тисячі|тыс\.?|тысяч)$/u.exec(s);
   if (k) {
     const v = thousands(k[1] ?? '');
     return v === null ? null : { kind: 'exact', value: v };
@@ -273,6 +285,7 @@ export function parseEntryText(text: string, ctx: EntryContext): ParsedEntry {
       const w = normalizeWord(tok.norm);
       if (TRANSFER_VERBS.test(w)) {
         tok.used = true;
+        if (TOPUP_VERBS.test(w)) role = 'to';
         continue;
       }
       if (tok.norm === '→') {
