@@ -119,7 +119,11 @@ export interface CachedParseDeps {
 export async function parseEntryWithAiCached(
   text: string,
   ctx: AiEntryContext,
-  deps: { provider: AiProvider | null; now?: () => number; onSecurity?: InjectionLogger } & CachedParseDeps,
+  deps: {
+    provider: AiProvider | null;
+    now?: () => number;
+    onSecurity?: InjectionLogger;
+  } & CachedParseDeps,
 ): Promise<AiEntryResult> {
   const key: AiParseCacheKey = {
     userId: deps.userId,
@@ -152,7 +156,11 @@ export async function parseEntryWithAiCached(
 export async function parseReceiptWithAiCached(
   image: { data: Uint8Array; mimeType: string; hash: string },
   ctx: ReceiptContext,
-  deps: { provider: AiProvider; now?: () => number; onSecurity?: InjectionLogger } & CachedParseDeps,
+  deps: {
+    provider: AiProvider;
+    now?: () => number;
+    onSecurity?: InjectionLogger;
+  } & CachedParseDeps,
 ): Promise<ReceiptParseResult> {
   const key: AiParseCacheKey = {
     userId: deps.userId,
