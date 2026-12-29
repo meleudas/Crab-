@@ -4,9 +4,8 @@ name: Nightly backup
 # `backups`. Без секретів job завершується з попередженням (нічого не падає на форках/до запуску).
 # Секрети репозиторію: SUPABASE_DB_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
 # опційно BACKUP_PASSPHRASE, BACKUP_HEARTBEAT_URL; змінна BACKUP_RETENTION_DAYS (типово 14).
+# Розклад вимкнено: GitHub Actions jobs не стартують (білінг). Можна знову ввімкнути `schedule`.
 on:
-  schedule:
-    - cron: '30 0 * * *' # 00:30 UTC = 02:30 за Києвом (зимовий час)
   workflow_dispatch:
 
 concurrency:
