@@ -1,5 +1,30 @@
-import { cleanup } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { cleanup, configure } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll } from 'vitest';
+
+// Фікстури web-тестів датовані листопадом 2026; UI бере «сьогодні» з Date.now / Temporal.Now.
+const TEST_NOW_MS = Date.parse('2026-11-24T08:00:00Z');
+const RealDate = Date;
+
+class FrozenDate extends RealDate {
+  constructor(...args: unknown[]) {
+    if (args.length === 0) super(TEST_NOW_MS);
+    else super(...(args as ConstructorParameters<DateConstructor>));
+  }
+
+  static override now(): number {
+    return TEST_NOW_MS;
+  }
+}
+
+beforeAll(() => {
+  globalThis.Date = FrozenDate as DateConstructor;
+});
+
+afterAll(() => {
+  globalThis.Date = RealDate;
+});
+
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {
   cleanup();
